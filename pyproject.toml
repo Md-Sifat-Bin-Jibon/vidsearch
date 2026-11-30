@@ -14,6 +14,7 @@ dependencies = ["numpy", "pillow", "opencv-python", "torch", "open_clip_torch", 
 [project.optional-dependencies]
 faiss = ["faiss-cpu"]
 dev = ["pytest", "ruff"]
+app = ["gradio"]
 
 [project.scripts]
 vidsearch = "vidsearch.cli:main"
