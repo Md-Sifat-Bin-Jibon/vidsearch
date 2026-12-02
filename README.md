@@ -16,7 +16,7 @@
 
 ## ⚡ Quickstart
 ```bash
-pip install git+https://github.com/Md-Sifat-Bin-Jibon/vidsearch
+pip install vidsearch
 vidsearch index ./my_videos          # file or folder
 vidsearch search "dog jumping into a pool"
 vidsearch search --image photo.jpg        # find closest moments by image
