@@ -35,6 +35,13 @@ vidsearch search "nine billion dollars"            # hybrid: visuals + speech
 vidsearch search "nine billion dollars" --mode speech
 ```
 
+### 🔤 Search on-screen text (captions, slides, titles)
+```bash
+pip install "vidsearch[ocr]"
+vidsearch index ./my_videos --ocr --ocr-langs en,bn
+vidsearch search "9 billion" --mode text
+```
+
 ### Python
 ```python
 from vidsearch import VidSearch

@@ -3,7 +3,8 @@ import os
 from typing import List
 
 from . import encoders, extractors, indexes, transcribers  # noqa: F401  (registers plugins)
-from .registry import ENCODERS, EXTRACTORS, INDEXES, TRANSCRIBERS, get
+from . import ocr as _ocr_plugins  # noqa: F401
+from .registry import ENCODERS, EXTRACTORS, INDEXES, OCRS, TRANSCRIBERS, get
 from .transcript import TranscriptIndex
 
 VIDEO_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm"}
@@ -36,6 +37,9 @@ class VidSearch:
         encoder_kw=None,
         transcriber=None,
         transcriber_kw=None,
+        ocr=None,
+        ocr_kw=None,
+        ocr_every: float = 2.0,
     ):
         self.encoder_name, self.index_name = encoder, index
         self.encoder_kw = encoder_kw or {}
@@ -45,11 +49,21 @@ class VidSearch:
         self.batch_size = batch_size
         self.transcriber = get(TRANSCRIBERS, transcriber, **(transcriber_kw or {})) if transcriber else None
         self.transcript = TranscriptIndex()
+        self.ocr = get(OCRS, ocr, **(ocr_kw or {})) if ocr else None
+        self.ocr_every = ocr_every
+        self.screen_text = TranscriptIndex(source="screen", file="screen_text.json")
 
     # ---- indexing ----
     def add_video(self, path: str, verbose=True) -> int:
         buf, metas, n = [], [], 0
+        last_ocr_t, last_text = None, None
         for t, img in self.extractor.frames(path):
+            if self.ocr is not None and (last_ocr_t is None or t - last_ocr_t >= self.ocr_every):
+                last_ocr_t = t
+                text = self.ocr.read(img)
+                if text and text != last_text:  # skip the same caption repeated across frames
+                    self.screen_text.add(os.path.abspath(path), t, t + self.ocr_every, text)
+                last_text = text
             buf.append(img)
             metas.append({"video": os.path.abspath(path), "t": t})
             if len(buf) >= self.batch_size:
@@ -92,25 +106,30 @@ class VidSearch:
         return out
 
     def search(self, query: str, k: int = 5, mode: str = "auto") -> List[dict]:
-        """mode: "visual", "speech", "hybrid", or "auto" (hybrid if a transcript exists, else visual)."""
+        """mode: visual, speech, text (on-screen), hybrid, or auto (hybrid if any text index exists)."""
         if mode == "auto":
-            mode = "hybrid" if len(self.transcript) else "visual"
-        if mode not in ("visual", "speech", "hybrid"):
-            raise ValueError(f"Unknown mode '{mode}'. Use visual, speech, hybrid or auto.")
-        if mode in ("speech", "hybrid") and not len(self.transcript):
+            mode = "hybrid" if len(self.transcript) or len(self.screen_text) else "visual"
+        if mode not in ("visual", "speech", "text", "hybrid"):
+            raise ValueError(f"Unknown mode '{mode}'. Use visual, speech, text, hybrid or auto.")
+        if mode == "speech" and not len(self.transcript):
             raise SystemExit("This index has no transcript. Re-index with: vidsearch index <path> --transcribe")
-        speech = self.transcript.search(query, k * 5) if mode != "visual" else []
+        if mode == "text" and not len(self.screen_text):
+            raise SystemExit("This index has no on-screen text. Re-index with: vidsearch index <path> --ocr")
+        speech = self.transcript.search(query, k * 5) if mode in ("speech", "hybrid") else []
+        screen = self.screen_text.search(query, k * 5) if mode in ("text", "hybrid") else []
         if mode == "speech":
             return self._format(speech, k)
+        if mode == "text":
+            return self._format(screen, k)
         q = self.encoder.encode_text([query])[0]
         visual = self.index.search(q, k * 5)
         if mode == "visual":
             return self._format(visual, k)
         # Hybrid: visual cosine scores are small (~0.0-0.2), so rescale them to at most 0.8.
-        # A full keyword match in speech (score 1.0) therefore outranks the best visual frame.
+        # A full keyword match in speech/on-screen text (score 1.0) therefore outranks the best visual frame.
         top = max((s for s, _ in visual), default=0)
         scaled = [(0.8 * s / top if top > 0 else 0.0, m) for s, m in visual]
-        return self._format(scaled + speech, k)
+        return self._format(scaled + speech + screen, k)
 
     def search_image(self, path: str, k: int = 5) -> List[dict]:
         from PIL import Image
@@ -124,6 +143,8 @@ class VidSearch:
         self.index.save(path)
         if len(self.transcript):
             self.transcript.save(path)
+        if len(self.screen_text):
+            self.screen_text.save(path)
         with open(os.path.join(path, "config.json"), "w") as f:
             json.dump({"encoder": self.encoder_name, "index": self.index_name, "encoder_kw": self.encoder_kw}, f)
 
@@ -140,4 +161,6 @@ class VidSearch:
         obj.index = INDEXES[cfg["index"]].load(path)
         obj.transcriber = None
         obj.transcript = TranscriptIndex.load(path)
+        obj.ocr = None
+        obj.screen_text = TranscriptIndex.load(path, source="screen", file="screen_text.json")
         return obj

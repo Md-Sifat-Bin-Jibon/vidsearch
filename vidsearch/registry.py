@@ -5,6 +5,7 @@ ENCODERS: Dict[str, Type] = {}
 INDEXES: Dict[str, Type] = {}
 EXTRACTORS: Dict[str, Type] = {}
 TRANSCRIBERS: Dict[str, Type] = {}
+OCRS: Dict[str, Type] = {}
 
 
 def _register(table: Dict[str, Type], name: str) -> Callable:
@@ -30,6 +31,10 @@ def register_extractor(name):
 
 def register_transcriber(name):
     return _register(TRANSCRIBERS, name)
+
+
+def register_ocr(name):
+    return _register(OCRS, name)
 
 
 def get(table: Dict[str, Type], name: str, **kw):

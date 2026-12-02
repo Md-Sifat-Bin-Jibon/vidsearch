@@ -18,7 +18,7 @@ def _print_results(res, as_json: bool):
     top = res[0]["score"]
     for r in res:
         bar = "█" * max(1, round(10 * r["score"] / top)) if top > 0 else ""
-        tag = "🗣" if r.get("source") == "speech" else "👁"
+        tag = {"speech": "🗣", "screen": "🔤"}.get(r.get("source"), "👁")
         line = f"{r['time']:>8}  {bar:<10}  {tag}  {os.path.basename(r['video'])}"
         if r.get("text"):
             snippet = r["text"] if len(r["text"]) <= 70 else r["text"][:67] + "..."
@@ -41,6 +41,9 @@ def main(argv=None):
     i.add_argument("--transcribe", action="store_true", help="also index speech with Whisper (needs vidsearch[speech])")
     i.add_argument("--whisper-model", default="base", help="tiny | base | small | medium | large-v3")
     i.add_argument("--language", help="force speech language, e.g. en, bn (default: auto-detect)")
+    i.add_argument("--ocr", action="store_true", help="also index on-screen text with EasyOCR (needs vidsearch[ocr])")
+    i.add_argument("--ocr-langs", default="en", help="comma-separated EasyOCR languages, e.g. en,bn")
+    i.add_argument("--ocr-every", type=float, default=2.0, help="seconds between OCR'd frames")
 
     s = sub.add_parser("search", help="Search an existing index")
     s.add_argument("query", nargs="?")
@@ -48,7 +51,7 @@ def main(argv=None):
     s.add_argument("--db", default=".vidsearch")
     s.add_argument("-k", type=int, default=5)
     s.add_argument("--json", action="store_true")
-    s.add_argument("--mode", default="auto", choices=["auto", "visual", "speech", "hybrid"])
+    s.add_argument("--mode", default="auto", choices=["auto", "visual", "speech", "text", "hybrid"])
 
     a = p.parse_args(argv)
     if a.cmd == "index":
@@ -61,6 +64,9 @@ def main(argv=None):
             encoder_kw=kw,
             transcriber="whisper" if a.transcribe else None,
             transcriber_kw=tkw,
+            ocr="easyocr" if a.ocr else None,
+            ocr_kw={"languages": a.ocr_langs.split(",")},
+            ocr_every=a.ocr_every,
         )
         vs.add_path(a.path)
         vs.save(a.out)

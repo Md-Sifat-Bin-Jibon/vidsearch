@@ -14,9 +14,12 @@ def tokenize(text: str) -> List[str]:
 
 
 class TranscriptIndex:
+    """Timestamped text (speech or on-screen) searchable by keywords."""
+
     FILE = "transcript.json"
 
-    def __init__(self):
+    def __init__(self, source: str = "speech", file: str = FILE):
+        self.source, self.file = source, file
         self.segments: List[dict] = []
 
     def __len__(self):
@@ -39,18 +42,18 @@ class TranscriptIndex:
                 continue
             if phrase and phrase in seg["text"].lower():
                 score += 0.25
-            hits.append((min(score, 1.0), {**seg, "source": "speech"}))
+            hits.append((min(score, 1.0), {**seg, "source": self.source}))
         hits.sort(key=lambda h: -h[0])
         return hits[:k]
 
     def save(self, path: str) -> None:
-        with open(os.path.join(path, self.FILE), "w", encoding="utf-8") as f:
+        with open(os.path.join(path, self.file), "w", encoding="utf-8") as f:
             json.dump({"segments": self.segments}, f, ensure_ascii=False)
 
     @classmethod
-    def load(cls, path: str) -> "TranscriptIndex":
-        obj = cls()
-        fp = os.path.join(path, cls.FILE)
+    def load(cls, path: str, source: str = "speech", file: str = FILE) -> "TranscriptIndex":
+        obj = cls(source, file)
+        fp = os.path.join(path, file)
         if os.path.exists(fp):
             with open(fp, encoding="utf-8") as f:
                 obj.segments = json.load(f)["segments"]
