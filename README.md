@@ -12,7 +12,7 @@
 <a href="https://colab.research.google.com/github/Md-Sifat-Bin-Jibon/vidsearch/blob/main/examples/tutorial.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"></a>
 </p>
 
-<!-- TODO: demo.gif -->
+<p align="center"><img src="docs/demo.gif" alt="VidSearch demo: searching what is seen, said and shown on screen" width="800"></p>
 
 ## ⚡ Quickstart
 ```bash
