@@ -2,8 +2,9 @@ import json
 import os
 from typing import List
 
-from . import encoders, extractors, indexes  # noqa: F401  (registers plugins)
-from .registry import ENCODERS, EXTRACTORS, INDEXES, get
+from . import encoders, extractors, indexes, transcribers  # noqa: F401  (registers plugins)
+from .registry import ENCODERS, EXTRACTORS, INDEXES, TRANSCRIBERS, get
+from .transcript import TranscriptIndex
 
 VIDEO_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm"}
 
@@ -25,13 +26,25 @@ def merge_hits(hits, window: float = 3.0):
 
 
 class VidSearch:
-    def __init__(self, encoder="siglip", index="numpy", extractor="fixed_fps", fps=1.0, batch_size=32, encoder_kw=None):
+    def __init__(
+        self,
+        encoder="siglip",
+        index="numpy",
+        extractor="fixed_fps",
+        fps=1.0,
+        batch_size=32,
+        encoder_kw=None,
+        transcriber=None,
+        transcriber_kw=None,
+    ):
         self.encoder_name, self.index_name = encoder, index
         self.encoder_kw = encoder_kw or {}
         self.encoder = get(ENCODERS, encoder, **self.encoder_kw)
         self.extractor = get(EXTRACTORS, extractor, fps=fps)
         self.index = get(INDEXES, index)
         self.batch_size = batch_size
+        self.transcriber = get(TRANSCRIBERS, transcriber, **(transcriber_kw or {})) if transcriber else None
+        self.transcript = TranscriptIndex()
 
     # ---- indexing ----
     def add_video(self, path: str, verbose=True) -> int:
@@ -46,6 +59,13 @@ class VidSearch:
         if buf:
             self.index.add(self.encoder.encode_images(buf), metas)
             n += len(buf)
+        if self.transcriber is not None:
+            n_seg = 0
+            for start, end, text in self.transcriber.segments(path):
+                self.transcript.add(os.path.abspath(path), start, end, text)
+                n_seg += 1
+            if verbose:
+                print(f"transcribed {n_seg} speech segments from {path}")
         if verbose:
             print(f"indexed {n} frames from {path}")
         return n
@@ -62,14 +82,35 @@ class VidSearch:
 
     # ---- search ----
     def _format(self, hits, k: int) -> List[dict]:
-        return [
-            {"score": round(s, 4), "video": m["video"], "t": m["t"], "time": fmt_ts(m["t"])}
-            for s, m in merge_hits(hits)[:k]
-        ]
+        out = []
+        for s, m in merge_hits(hits)[:k]:
+            r = {"score": round(s, 4), "video": m["video"], "t": m["t"], "time": fmt_ts(m["t"])}
+            r["source"] = m.get("source", "visual")
+            if "text" in m:
+                r["text"] = m["text"]
+            out.append(r)
+        return out
 
-    def search(self, query: str, k: int = 5) -> List[dict]:
+    def search(self, query: str, k: int = 5, mode: str = "auto") -> List[dict]:
+        """mode: "visual", "speech", "hybrid", or "auto" (hybrid if a transcript exists, else visual)."""
+        if mode == "auto":
+            mode = "hybrid" if len(self.transcript) else "visual"
+        if mode not in ("visual", "speech", "hybrid"):
+            raise ValueError(f"Unknown mode '{mode}'. Use visual, speech, hybrid or auto.")
+        if mode in ("speech", "hybrid") and not len(self.transcript):
+            raise SystemExit("This index has no transcript. Re-index with: vidsearch index <path> --transcribe")
+        speech = self.transcript.search(query, k * 5) if mode != "visual" else []
+        if mode == "speech":
+            return self._format(speech, k)
         q = self.encoder.encode_text([query])[0]
-        return self._format(self.index.search(q, k * 5), k)
+        visual = self.index.search(q, k * 5)
+        if mode == "visual":
+            return self._format(visual, k)
+        # Hybrid: visual cosine scores are small (~0.0-0.2), so rescale them to at most 0.8.
+        # A full keyword match in speech (score 1.0) therefore outranks the best visual frame.
+        top = max((s for s, _ in visual), default=0)
+        scaled = [(0.8 * s / top if top > 0 else 0.0, m) for s, m in visual]
+        return self._format(scaled + speech, k)
 
     def search_image(self, path: str, k: int = 5) -> List[dict]:
         from PIL import Image
@@ -81,6 +122,8 @@ class VidSearch:
     # ---- persistence ----
     def save(self, path: str):
         self.index.save(path)
+        if len(self.transcript):
+            self.transcript.save(path)
         with open(os.path.join(path, "config.json"), "w") as f:
             json.dump({"encoder": self.encoder_name, "index": self.index_name, "encoder_kw": self.encoder_kw}, f)
 
@@ -95,4 +138,6 @@ class VidSearch:
         obj.encoder_kw = cfg.get("encoder_kw", {})
         obj.encoder = get(ENCODERS, cfg["encoder"], **obj.encoder_kw)
         obj.index = INDEXES[cfg["index"]].load(path)
+        obj.transcriber = None
+        obj.transcript = TranscriptIndex.load(path)
         return obj

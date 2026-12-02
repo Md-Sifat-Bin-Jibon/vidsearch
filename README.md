@@ -27,6 +27,14 @@ vidsearch search --image photo.jpg        # find closest moments by image
     3:15  0.171  /videos/party.mp4
 ```
 
+### 🗣 Search what's said, too
+```bash
+pip install "vidsearch[speech]"
+vidsearch index ./my_videos --transcribe
+vidsearch search "nine billion dollars"            # hybrid: visuals + speech
+vidsearch search "nine billion dollars" --mode speech
+```
+
 ### Python
 ```python
 from vidsearch import VidSearch
@@ -50,7 +58,7 @@ query ─► SigLIP text vector ────────────────
 
 ## 🗺️ Roadmap
 - [ ] Scene-change frame extraction
-- [ ] Whisper transcript search (hybrid)
+- [x] Whisper transcript search (hybrid)
 - [ ] Gradio web UI + Hugging Face Space
 - [ ] YouTube URL source
 - [ ] Multilingual queries (Bangla, Hindi, …)

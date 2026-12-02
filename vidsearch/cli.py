@@ -12,10 +12,18 @@ def _print_results(res, as_json: bool):
     if as_json:
         print(json.dumps(res, indent=2))
         return
-    top = res[0]["score"] if res else 1
+    if not res:
+        print("No matches found.")
+        return
+    top = res[0]["score"]
     for r in res:
         bar = "█" * max(1, round(10 * r["score"] / top)) if top > 0 else ""
-        print(f"{r['time']:>8}  {bar:<10}  {os.path.basename(r['video'])}")
+        tag = "🗣" if r.get("source") == "speech" else "👁"
+        line = f"{r['time']:>8}  {bar:<10}  {tag}  {os.path.basename(r['video'])}"
+        if r.get("text"):
+            snippet = r["text"] if len(r["text"]) <= 70 else r["text"][:67] + "..."
+            line += f'  "{snippet}"'
+        print(line)
 
 
 def main(argv=None):
@@ -30,6 +38,9 @@ def main(argv=None):
     i.add_argument("--model", help="open_clip model name, e.g. ViT-SO400M-14-SigLIP-384 (more accurate, bigger)")
     i.add_argument("--pretrained", help="open_clip pretrained tag, e.g. webli")
     i.add_argument("--fps", type=float, default=1.0)
+    i.add_argument("--transcribe", action="store_true", help="also index speech with Whisper (needs vidsearch[speech])")
+    i.add_argument("--whisper-model", default="base", help="tiny | base | small | medium | large-v3")
+    i.add_argument("--language", help="force speech language, e.g. en, bn (default: auto-detect)")
 
     s = sub.add_parser("search", help="Search an existing index")
     s.add_argument("query", nargs="?")
@@ -37,11 +48,20 @@ def main(argv=None):
     s.add_argument("--db", default=".vidsearch")
     s.add_argument("-k", type=int, default=5)
     s.add_argument("--json", action="store_true")
+    s.add_argument("--mode", default="auto", choices=["auto", "visual", "speech", "hybrid"])
 
     a = p.parse_args(argv)
     if a.cmd == "index":
         kw = {k: v for k, v in {"model": a.model, "pretrained": a.pretrained}.items() if v}
-        vs = VidSearch(encoder=a.encoder, index=a.index, fps=a.fps, encoder_kw=kw)
+        tkw = {k: v for k, v in {"model": a.whisper_model, "language": a.language}.items() if v}
+        vs = VidSearch(
+            encoder=a.encoder,
+            index=a.index,
+            fps=a.fps,
+            encoder_kw=kw,
+            transcriber="whisper" if a.transcribe else None,
+            transcriber_kw=tkw,
+        )
         vs.add_path(a.path)
         vs.save(a.out)
         print(f"saved index to {a.out}")
@@ -56,7 +76,7 @@ def main(argv=None):
             return
         queries = [a.query] if a.query else iter(lambda: input("query> ").strip(), "")
         for q in queries:
-            _print_results(vs.search(q, a.k), a.json)
+            _print_results(vs.search(q, a.k, mode=a.mode), a.json)
 
 
 if __name__ == "__main__":
