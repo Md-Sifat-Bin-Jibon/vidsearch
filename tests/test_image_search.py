@@ -72,3 +72,13 @@ def test_cli_routes_to_search_image(monkeypatch, tmp_path):
     monkeypatch.setattr(cli.VidSearch, "load", classmethod(lambda cls, db: Stub()))
     cli.main(["search", "--image", str(query_img), "-k", "3"])
     assert called == {"path": str(query_img), "k": 3}
+
+
+def test_search_image_rejects_broken_file(tmp_path):    
+    vs, _ = _make_indexed(tmp_path)
+    broken = tmp_path / "broken.jpg"
+    broken.write_bytes(b"not an image")
+    
+    with pytest.raises(SystemExit, match="broken.jpg"):
+        vs.search_image(str(broken))
+        

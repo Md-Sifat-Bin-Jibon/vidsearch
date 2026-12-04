@@ -132,11 +132,16 @@ class VidSearch:
         return self._format(scaled + speech + screen, k)
 
     def search_image(self, path: str, k: int = 5) -> List[dict]:
-        from PIL import Image
-
-        img = Image.open(path).convert("RGB")
+        from PIL import Image, UnidentifiedImageError
+        # wrap PIL's UnidentifiedImageError in SystemExit so that the CLI can catch it and print a nice message
+        try:
+            img = Image.open(path).convert("RGB")
+        except UnidentifiedImageError:
+            raise SystemExit(f"Failed to identify image file: {path}")
+        
         q = self.encoder.encode_images([img])[0]
         return self._format(self.index.search(q, k * 5), k)
+
 
     # ---- persistence ----
     def save(self, path: str):
