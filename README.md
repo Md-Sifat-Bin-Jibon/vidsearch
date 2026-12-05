@@ -42,6 +42,14 @@ vidsearch index ./my_videos --ocr --ocr-langs en,bn
 vidsearch search "9 billion" --mode text
 ```
 
+### Docker (CPU)
+```bash
+docker build -t vidsearch .
+docker run --rm -v "$PWD/videos:/videos" -v "$PWD/index:/index" vidsearch index /videos -o /index
+docker run --rm -v "$PWD/videos:/videos" -v "$PWD/index:/index" vidsearch search "dog jumping into a pool" --db /index
+```
+Mount your video folder at `/videos` and keep the index in a mounted folder so it survives between runs. The image is CPU-only (no CUDA wheels); for GPU use, install the CUDA torch wheels instead.
+
 ### Python
 ```python
 from vidsearch import VidSearch
