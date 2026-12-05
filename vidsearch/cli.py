@@ -8,6 +8,7 @@ os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 
 from .core import VidSearch
 from .export import ensure_ffmpeg, export_clips
+from .report import write_html_report
 
 
 def _print_results(res, as_json: bool):
@@ -61,6 +62,7 @@ def main(argv=None):
     s.add_argument("--db", default=".vidsearch")
     s.add_argument("-k", type=int, default=5)
     s.add_argument("--json", action="store_true")
+    s.add_argument("--html", help="write an HTML report with thumbnails to this path")
     s.add_argument("--mode", default="auto", choices=["auto", "visual", "speech", "text", "hybrid"])
     s.add_argument("--video", dest="videos", action="append", metavar="NAME_OR_GLOB",
                    help="restrict results to matching videos, e.g. --video lecture1.mp4 or --video 'lecture*' (repeat)")
@@ -96,12 +98,20 @@ def main(argv=None):
             res = vs.search_image(a.image, a.k, videos=a.videos)
             _print_results(res, a.json)
             _export(res, a.export)
+            if a.html:
+                write_html_report(res, a.html, query=os.path.basename(a.image))
+                if not a.json:
+                    print(f"saved HTML report to {a.html}")
             return
         queries = [a.query] if a.query else iter(lambda: input("query> ").strip(), "")
         for q in queries:
             res = vs.search(q, a.k, mode=a.mode, videos=a.videos)
             _print_results(res, a.json)
             _export(res, a.export)
+            if a.html:
+                write_html_report(res, a.html, query=q)
+                if not a.json:
+                    print(f"saved HTML report to {a.html}")
 
 
 if __name__ == "__main__":
