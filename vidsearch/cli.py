@@ -1,11 +1,13 @@
 import argparse
 import json
 import os
+import sys
 
 os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
 os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 
 from .core import VidSearch
+from .export import ensure_ffmpeg, export_clips
 
 
 def _print_results(res, as_json: bool):
@@ -24,6 +26,14 @@ def _print_results(res, as_json: bool):
             snippet = r["text"] if len(r["text"]) <= 70 else r["text"][:67] + "..."
             line += f'  "{snippet}"'
         print(line)
+
+
+def _export(res, out_dir):
+    """Write a clip around each hit when --export is set (messages go to stderr so --json stays clean)."""
+    if not out_dir:
+        return
+    for path in export_clips(res, out_dir):
+        print(f"exported {path}", file=sys.stderr)
 
 
 def main(argv=None):
@@ -52,6 +62,7 @@ def main(argv=None):
     s.add_argument("-k", type=int, default=5)
     s.add_argument("--json", action="store_true")
     s.add_argument("--mode", default="auto", choices=["auto", "visual", "speech", "text", "hybrid"])
+    s.add_argument("--export", metavar="DIR", help="cut a +/-3s clip around each hit into DIR (needs ffmpeg)")
 
     a = p.parse_args(argv)
     if a.cmd == "index":
@@ -76,13 +87,19 @@ def main(argv=None):
             raise SystemExit("Give either a text query or --image, not both.")
         if a.image and not os.path.isfile(a.image):
             raise SystemExit(f"File not found: {a.image}")
+        if a.export:
+            ensure_ffmpeg()
         vs = VidSearch.load(a.db)
         if a.image:
-            _print_results(vs.search_image(a.image, a.k), a.json)
+            res = vs.search_image(a.image, a.k)
+            _print_results(res, a.json)
+            _export(res, a.export)
             return
         queries = [a.query] if a.query else iter(lambda: input("query> ").strip(), "")
         for q in queries:
-            _print_results(vs.search(q, a.k, mode=a.mode), a.json)
+            res = vs.search(q, a.k, mode=a.mode)
+            _print_results(res, a.json)
+            _export(res, a.export)
 
 
 if __name__ == "__main__":
