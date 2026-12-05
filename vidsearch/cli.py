@@ -8,15 +8,16 @@ os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 from .core import VidSearch
 
 
-def _print_results(res, as_json: bool):
+def _print_results(res, as_json: bool, min_score: float = 0.0):
+    kept = [r for r in res if r["score"] >= min_score]
     if as_json:
-        print(json.dumps(res, indent=2))
+        print(json.dumps(kept, indent=2))
         return
-    if not res:
-        print("No matches found.")
+    if not kept:
+        print("No good match found." if res else "No matches found.")
         return
-    top = res[0]["score"]
-    for r in res:
+    top = kept[0]["score"]
+    for r in kept:
         bar = "█" * max(1, round(10 * r["score"] / top)) if top > 0 else ""
         tag = {"speech": "🗣", "screen": "🔤"}.get(r.get("source"), "👁")
         line = f"{r['time']:>8}  {bar:<10}  {tag}  {os.path.basename(r['video'])}"
@@ -51,6 +52,9 @@ def main(argv=None):
     s.add_argument("--db", default=".vidsearch")
     s.add_argument("-k", type=int, default=5)
     s.add_argument("--json", action="store_true")
+    s.add_argument(
+        "--min-score", type=float, default=0.1, help="hide hits scoring below this (0 shows everything; default 0.1)"
+    )
     s.add_argument("--mode", default="auto", choices=["auto", "visual", "speech", "text", "hybrid"])
 
     a = p.parse_args(argv)
@@ -78,11 +82,11 @@ def main(argv=None):
             raise SystemExit(f"File not found: {a.image}")
         vs = VidSearch.load(a.db)
         if a.image:
-            _print_results(vs.search_image(a.image, a.k), a.json)
+            _print_results(vs.search_image(a.image, a.k), a.json, a.min_score)
             return
         queries = [a.query] if a.query else iter(lambda: input("query> ").strip(), "")
         for q in queries:
-            _print_results(vs.search(q, a.k, mode=a.mode), a.json)
+            _print_results(vs.search(q, a.k, mode=a.mode), a.json, a.min_score)
 
 
 if __name__ == "__main__":
