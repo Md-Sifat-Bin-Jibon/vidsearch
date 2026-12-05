@@ -19,6 +19,7 @@
 pip install git+https://github.com/Md-Sifat-Bin-Jibon/vidsearch
 vidsearch index ./my_videos          # file or folder
 vidsearch search "dog jumping into a pool"
+vidsearch search "dog jumping into a pool" --export clips/   # save a +/-3s clip per hit (needs ffmpeg)
 vidsearch search --image photo.jpg        # find closest moments by image
 ```
 > If `vidsearch` isn't found, use `python -m vidsearch` instead.
