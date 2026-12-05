@@ -60,7 +60,7 @@ query ─► SigLIP text vector ────────────────
 | Component | Built-in | Add yours in |
 |---|---|---|
 | Encoder | `siglip` | `vidsearch/encoders/` |
-| Index | `numpy`, `faiss` | `vidsearch/indexes/` |
+| Index | `numpy`, `faiss`, `chroma` | `vidsearch/indexes/` |
 | Extractor | `fixed_fps` | `vidsearch/extractors/` |
 
 ## 🗺️ Roadmap

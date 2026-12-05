@@ -13,6 +13,7 @@ dependencies = ["numpy", "pillow", "opencv-python", "torch", "open_clip_torch", 
 
 [project.optional-dependencies]
 faiss = ["faiss-cpu"]
+chroma = ["chromadb"]
 speech = ["faster-whisper"]
 ocr = ["easyocr"]
 dev = ["pytest", "ruff"]
