@@ -57,6 +57,7 @@ def main(argv=None):
     i.add_argument("path")
     i.add_argument("-o", "--out", default=".vidsearch")
     i.add_argument("--encoder", default="siglip")
+    i.add_argument("--device", help="device for the encoder: cpu | cuda | mps (default: auto-detect)")
     i.add_argument("--index", default="numpy", help="numpy | faiss | chroma")
     i.add_argument("--model", help="open_clip model name, e.g. ViT-SO400M-14-SigLIP-384 (more accurate, bigger)")
     i.add_argument("--pretrained", help="open_clip pretrained tag, e.g. webli")
@@ -83,7 +84,7 @@ def main(argv=None):
 
     a = p.parse_args(argv)
     if a.cmd == "index":
-        kw = {k: v for k, v in {"model": a.model, "pretrained": a.pretrained}.items() if v}
+        kw = {k: v for k, v in {"model": a.model, "pretrained": a.pretrained, "device": a.device}.items() if v}
         tkw = {k: v for k, v in {"model": a.whisper_model, "language": a.language}.items() if v}
         vs = VidSearch(
             encoder=a.encoder,

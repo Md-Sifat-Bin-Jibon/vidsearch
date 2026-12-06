@@ -20,6 +20,7 @@
 pip install git+https://github.com/Md-Sifat-Bin-Jibon/vidsearch
 # after the first PyPI release: pip install vidsearch
 vidsearch index ./my_videos          # file or folder
+vidsearch index ./my_videos --device cuda   # pin the encoder device: cpu | cuda | mps (default: auto)
 vidsearch search "dog jumping into a pool"
 vidsearch search "dog jumping into a pool" --video 'beach*'   # restrict results to matching videos (name or glob, repeatable)
 vidsearch search "dog jumping into a pool" --export clips/   # save a +/-3s clip per hit (needs ffmpeg)
