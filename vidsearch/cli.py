@@ -10,6 +10,17 @@ from .core import VidSearch
 from .export import ensure_ffmpeg, export_clips
 
 
+def _use_utf8_output() -> None:
+    """Switch stdout/stderr to UTF-8 so result bars, icons and non-Latin text never crash.
+
+    On Windows, redirected or piped output defaults to the ANSI codepage (e.g. cp1252), which cannot encode them.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        encoding = (getattr(stream, "encoding", None) or "").lower().replace("-", "").replace("_", "")
+        if encoding != "utf8" and hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+
+
 def _print_results(res, as_json: bool):
     if as_json:
         print(json.dumps(res, indent=2))
@@ -37,6 +48,7 @@ def _export(res, out_dir):
 
 
 def main(argv=None):
+    _use_utf8_output()
     p = argparse.ArgumentParser(prog="vidsearch", description="Search inside videos with natural language.")
     sub = p.add_subparsers(dest="cmd", required=True)
 
