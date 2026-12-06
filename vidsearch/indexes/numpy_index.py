@@ -21,7 +21,7 @@ class NumpyIndex(Index):
         self.metas.extend(metas)
 
     def search(self, query, k):
-        if self.vecs is None:
+        if self.vecs is None or self.vecs.size == 0:
             return []
         scores = self.vecs @ np.asarray(query, dtype="float32").reshape(-1)
         top = np.argsort(-scores)[:k]
@@ -29,7 +29,10 @@ class NumpyIndex(Index):
 
     def save(self, path):
         os.makedirs(path, exist_ok=True)
-        np.save(os.path.join(path, "vectors.npy"), self.vecs)
+        # an emptied index must still round-trip: np.save(None) writes a pickled
+        # object array that load() (allow_pickle=False) would reject
+        vecs = self.vecs if self.vecs is not None else np.zeros((0, 0), dtype="float32")
+        np.save(os.path.join(path, "vectors.npy"), vecs)
         with open(os.path.join(path, "metas.json"), "w") as f:
             json.dump({"index": "numpy", "metas": self.metas}, f)
 
@@ -43,3 +46,14 @@ class NumpyIndex(Index):
         with open(os.path.join(path, "metas.json")) as f:
             obj.metas = json.load(f)["metas"]
         return obj
+
+    def videos(self):
+        return sorted({m["video"] for m in self.metas})
+
+    def remove_video(self, video):
+        keep = [i for i, m in enumerate(self.metas) if m["video"] != video]
+        removed = len(self.metas) - len(keep)
+        if removed:
+            self.metas = [self.metas[i] for i in keep]
+            self.vecs = self.vecs[keep] if self.vecs is not None and len(keep) else None
+        return removed
