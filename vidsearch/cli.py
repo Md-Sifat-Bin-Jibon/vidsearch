@@ -47,6 +47,7 @@ def main(argv=None):
     i.add_argument("--index", default="numpy", help="numpy | faiss | chroma")
     i.add_argument("--model", help="open_clip model name, e.g. ViT-SO400M-14-SigLIP-384 (more accurate, bigger)")
     i.add_argument("--pretrained", help="open_clip pretrained tag, e.g. webli")
+    i.add_argument("--extractor", default="fixed_fps", help="fixed_fps | pyav")
     i.add_argument("--fps", type=float, default=1.0)
     i.add_argument("--transcribe", action="store_true", help="also index speech with Whisper (needs vidsearch[speech])")
     i.add_argument("--whisper-model", default="base", help="tiny | base | small | medium | large-v3")
@@ -74,6 +75,7 @@ def main(argv=None):
             encoder=a.encoder,
             index=a.index,
             fps=a.fps,
+            extractor=a.extractor,
             encoder_kw=kw,
             transcriber="whisper" if a.transcribe else None,
             transcriber_kw=tkw,

@@ -73,7 +73,13 @@ query ─► SigLIP text vector ────────────────
 |---|---|---|
 | Encoder | `siglip` | `vidsearch/encoders/` |
 | Index | `numpy`, `faiss`, `chroma` | `vidsearch/indexes/` |
-| Extractor | `fixed_fps` | `vidsearch/extractors/` |
+| Extractor | `fixed_fps`, `pyav` | `vidsearch/extractors/` |
+
+For sparse sampling, install `pip install ".[pyav]"` and run
+`vidsearch index video.mp4 --extractor pyav --fps 1`. Samples use the first frame
+at or after each interval and report its presentation time relative to the first frame.
+If a frame spans several sample times, it is emitted once. The extractor decodes
+MPEG-TS sequentially and can seek across keyframe intervals in MP4/MOV files.
 
 ## 🗺️ Roadmap
 - [ ] Scene-change frame extraction
