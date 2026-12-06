@@ -49,7 +49,7 @@ class VidSearch:
         ocr_every: float = 2.0,
     ):
         self.encoder_name, self.index_name = encoder, index
-        self.extractor_name, self.fps = extractor, fps 
+        self.extractor_name, self.fps = extractor, fps
         self.encoder_kw = encoder_kw or {}
         self.encoder = get(ENCODERS, encoder, **self.encoder_kw)
         self.extractor = get(EXTRACTORS, extractor, fps=fps)
@@ -153,7 +153,7 @@ class VidSearch:
             img = Image.open(path).convert("RGB")
         except UnidentifiedImageError:
             raise SystemExit(f"Failed to identify image file: {path}")
-        
+
         q = self.encoder.encode_images([img])[0]
         hits = self.index.search(q, k * 20 if videos else k * 5)
         if videos:
@@ -170,11 +170,11 @@ class VidSearch:
             self.screen_text.save(path)
         with open(os.path.join(path, "config.json"), "w") as f:
             json.dump(
-                    {"encoder": self.encoder_name, 
-                    "index": self.index_name, 
+                    {"encoder": self.encoder_name,
+                    "index": self.index_name,
                     "encoder_kw": self.encoder_kw,
                     "extractor": self.extractor_name,
-                    "fps":  self.fps }, 
+                    "fps":  self.fps },
                     f,)
 
     @classmethod
