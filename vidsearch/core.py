@@ -8,7 +8,7 @@ from . import ocr as _ocr_plugins  # noqa: F401
 from .registry import ENCODERS, EXTRACTORS, INDEXES, OCRS, TRANSCRIBERS, get
 from .transcript import TranscriptIndex
 
-VIDEO_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm"}
+VIDEO_EXT = {".avi", ".flv", ".m4v", ".mkv", ".mov", ".mp4", ".mpeg", ".mpg", ".ts", ".webm", ".wmv"}
 
 
 def match_video(path: str, patterns: List[str]) -> bool:
