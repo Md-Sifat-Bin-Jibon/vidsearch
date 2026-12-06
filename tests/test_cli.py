@@ -14,7 +14,7 @@ class _FakeIndex:
     def __init__(self, hits):
         self.hits = hits
 
-    def search(self, query, k, mode="auto", videos=None):
+    def search(self, query, k, **kwargs):
         return self.hits
 
 
