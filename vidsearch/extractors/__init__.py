@@ -1,1 +1,1 @@
-from . import fixed_fps, pyav  # noqa: F401
+from . import fixed_fps, keyframes, pyav  # noqa: F401
