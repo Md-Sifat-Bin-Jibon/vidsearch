@@ -1,6 +1,6 @@
 # Command-line reference
 
-Run `vidsearch index --help` or `vidsearch search --help` for the complete list of flags.
+Run `vidsearch index --help`, `vidsearch search --help` or `vidsearch serve --help` for the complete list of flags.
 
 ## Build an index
 
@@ -39,3 +39,15 @@ vidsearch search [QUERY] [--db INDEX] [-k RESULTS] [--mode MODE] [--json]
 - Use `--from TIME` and `--to TIME` to restrict results to a time span. `TIME` accepts seconds (`90.5`), `mm:ss` (`1:30`) or `hh:mm:ss` (`1:02:05`). Speech and on-screen text hits are kept when they overlap the span.
 - Add `--json` for machine-readable results. `--export DIRECTORY` needs FFmpeg to save a short clip around each hit.
 - When the best score is very low, a `No strong match found` hint is printed to stderr with suggestions; `--json` output is never affected.
+
+## Serve an index over HTTP
+
+```text
+vidsearch serve [--db INDEX] [--host HOST] [--port PORT]
+```
+
+- Needs the `serve` extra: `pip install "vidsearch[serve]"`. The defaults are the `.vidsearch` index, host `127.0.0.1` and port `8000`.
+- `GET /search?q=QUERY` takes the optional parameters `k` (1 to 100, default 5), `mode` (as for `vidsearch search`) and `video` (a name or glob, repeatable). It returns `{"query": ..., "results": [...]}`, with the same result fields as `vidsearch search --json`.
+- `POST /search/image` takes an image upload in the multipart field `file` (at most 10 MB), plus the optional `k` and `video` query parameters. It returns `{"results": [...]}`.
+- Interactive API docs are served at `/docs`.
+- The API has no authentication, and results include the video file paths stored in the index. It listens on this machine only by default; use `--host 0.0.0.0` only on a network you trust.

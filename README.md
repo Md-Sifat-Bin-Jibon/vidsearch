@@ -52,6 +52,14 @@ vidsearch index ./my_videos --ocr --ocr-langs en,bn
 vidsearch search "9 billion" --mode text
 ```
 
+### 🌐 REST API
+```bash
+pip install "vidsearch[serve]"
+vidsearch serve --db .vidsearch                # http://127.0.0.1:8000, interactive docs at /docs
+curl "http://127.0.0.1:8000/search?q=dog+jumping+into+a+pool&k=5"
+curl -F "file=@photo.jpg" "http://127.0.0.1:8000/search/image"
+```
+
 ### Docker (CPU)
 ```bash
 docker build -t vidsearch .

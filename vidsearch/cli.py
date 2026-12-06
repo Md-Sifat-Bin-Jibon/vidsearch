@@ -169,6 +169,11 @@ def main(argv=None):
     n = sub.add_parser("info", help="Show what an existing index contains")
     n.add_argument("--db", default=".vidsearch")
 
+    v = sub.add_parser("serve", help="Serve an existing index over a REST API (needs vidsearch[serve])")
+    v.add_argument("--db", default=".vidsearch")
+    v.add_argument("--host", default="127.0.0.1", help="address to listen on (default: this machine only)")
+    v.add_argument("--port", type=int, default=8000)
+
     a = p.parse_args(argv)
     if a.cmd == "index":
         kw = {k: v for k, v in {"model": a.model, "pretrained": a.pretrained, "device": a.device}.items() if v}
@@ -190,6 +195,10 @@ def main(argv=None):
         print(f"saved index to {a.out}")
     elif a.cmd == "info":
         _show_info(a.db)
+    elif a.cmd == "serve":
+        from .server import serve
+
+        serve(a.db, a.host, a.port)
     else:
         if a.image and a.query:
             raise SystemExit("Give either a text query or --image, not both.")
