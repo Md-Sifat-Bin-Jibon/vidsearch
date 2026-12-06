@@ -124,8 +124,13 @@ def test_cli_rejects_from_after_to():
     assert "--from" in str(e.value) and "--to" in str(e.value)
 
 
-def test_cli_allows_from_equal_to():
-    """--from == --to is a valid instant window; it must pass validation (fails later on missing index)."""
-    with pytest.raises(SystemExit) as e:
-        main(["search", "query", "--from", "5", "--to", "5"])
-    assert "can never match" not in str(e.value)
+class _FakeIndex:
+    def search(self, query, k, mode="auto", videos=None, window=3.0, t_min=None, t_max=None):
+        return []
+
+
+def test_cli_allows_from_equal_to(monkeypatch, capsys):
+    """--from == --to is a valid instant window: validation passes and the search runs (no SigLIP load)."""
+    monkeypatch.setattr("vidsearch.cli.VidSearch", type("VS", (), {"load": classmethod(lambda cls, db: _FakeIndex())}))
+    main(["search", "query", "--from", "5", "--to", "5"])  # must not raise SystemExit
+    assert "can never match" not in capsys.readouterr().err

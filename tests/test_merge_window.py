@@ -59,7 +59,7 @@ def test_cli_passes_window_to_search(monkeypatch):
     received = {}
 
     class _FakeIndex:
-        def search(self, query, k, mode="auto", videos=None, window=3.0):
+        def search(self, query, k, mode="auto", videos=None, window=3.0, t_min=None, t_max=None):
             received["window"] = window
             return [{"score": 0.9, "video": "/v/a.mp4", "t": 0.0, "time": "0:00", "source": "visual"}]
 
@@ -84,7 +84,7 @@ def test_cli_rejects_negative_window():
 def test_cli_allows_zero_window():
     """--window 0 disables merging (except exact duplicates); must pass validation."""
     class _FakeIndex:
-        def search(self, query, k, mode="auto", videos=None, window=3.0):
+        def search(self, query, k, mode="auto", videos=None, window=3.0, t_min=None, t_max=None):
             return [{"score": 0.9, "video": "/v/a.mp4", "t": 0.0, "time": "0:00", "source": "visual"}]
 
     monkey = pytest.MonkeyPatch()
