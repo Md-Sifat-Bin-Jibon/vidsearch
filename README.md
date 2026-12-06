@@ -6,6 +6,7 @@
 <img src="https://img.shields.io/badge/license-MIT-blue">
 <img src="https://img.shields.io/badge/python-3.9+-green">
 <img src="https://img.shields.io/badge/PRs-welcome-brightgreen">
+<a href="https://github.com/sponsors/Md-Sifat-Bin-Jibon"><img src="https://img.shields.io/badge/sponsor-%E2%9D%A4-ea4aaa?logo=githubsponsors"></a>
 </p>
 
 <p align="center">
@@ -84,6 +85,18 @@ query ─► SigLIP text vector ────────────────
 
 ## 🤝 Contributing
 New here? Grab a [`good first issue`](../../issues?q=label%3A%22good+first+issue%22). See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) (code quality & security rules).
+
+## 💖 Sponsors
+VidSearch is free and open source. If it saves you time, or your company builds on it, please consider **[sponsoring](https://github.com/sponsors/Md-Sifat-Bin-Jibon)**. It funds GPU time, new features and maintenance.
+
+| Tier | Perk |
+|---|---|
+| ☕ Supporter ($5/mo) | Sponsor badge + thanks in release notes |
+| 🚀 Backer ($25/mo) | Your name/logo in this README |
+| 🏢 Company ($100/mo) | Logo at the top + priority on feature requests |
+| 💎 Partner ($500/mo) | Monthly call + integration help |
+
+<!-- sponsors -->_Be the first sponsor!_<!-- /sponsors -->
 
 ## 📄 License
 MIT © [FluvoSoft](https://www.fluvosoft.com)
