@@ -178,7 +178,12 @@ class VidSearch:
                     f,)
 
     @classmethod
-    def load(cls, path: str) -> "VidSearch":
+    def load(cls, path: str, load_encoder: bool = True) -> "VidSearch":
+        """Load a saved index from `path`.
+
+        With `load_encoder=False` the image/text encoder is not instantiated, which
+        avoids downloading the model for metadata-only commands like `vidsearch info`.
+        """
         if not os.path.exists(os.path.join(path, "config.json")):
             raise SystemExit(f"No index found at '{path}'. Run: vidsearch index <video-or-folder> first.")
         with open(os.path.join(path, "config.json")) as f:
@@ -186,7 +191,7 @@ class VidSearch:
         obj = cls.__new__(cls)
         obj.encoder_name, obj.index_name = cfg["encoder"], cfg["index"]
         obj.encoder_kw = cfg.get("encoder_kw", {})
-        obj.encoder = get(ENCODERS, cfg["encoder"], **obj.encoder_kw)
+        obj.encoder = get(ENCODERS, cfg["encoder"], **obj.encoder_kw) if load_encoder else None
         obj.index = INDEXES[cfg["index"]].load(path)
         # Older indexes have no "extractor"/"fps" in config.json: fall back to
         # the defaults they were built with.

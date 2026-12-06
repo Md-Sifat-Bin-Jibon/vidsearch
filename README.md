@@ -25,6 +25,7 @@ vidsearch search "dog jumping into a pool" --video 'beach*'   # restrict results
 vidsearch search "dog jumping into a pool" --export clips/   # save a +/-3s clip per hit (needs ffmpeg)
 vidsearch search --image photo.jpg        # find closest moments by image
 vidsearch search "dog" --html report.html # export results with thumbnails
+vidsearch info                            # show what an index contains (encoder, frames, videos, ...)
 ```
 > If `vidsearch` isn't found, use `python -m vidsearch` instead.
 ```

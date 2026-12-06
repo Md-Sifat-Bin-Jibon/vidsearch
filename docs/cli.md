@@ -14,6 +14,15 @@ vidsearch index PATH [-o OUTPUT] [--fps FPS] [--index numpy|faiss|chroma]
 - The default index is `numpy`; install the `faiss` or `chroma` extra for those alternative backends.
 - `--transcribe` requires the `speech` extra, and `--ocr` requires the `ocr` extra.
 
+## Inspect an index
+
+```text
+vidsearch info [--db INDEX]
+```
+
+- Prints the encoder, index backend, extractor and fps, frame and video counts, speech and on-screen text segment counts, size on disk, and a per-video frame table with the covered time span.
+- It reads only metadata (`config.json`, vector metas, transcripts), so it never downloads or runs the encoder model.
+
 ## Search an index
 
 ```text
