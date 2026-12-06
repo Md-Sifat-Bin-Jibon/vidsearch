@@ -3,11 +3,12 @@
 import html
 import json
 import os
+import tempfile
 import urllib.request
 from typing import Any, List, Optional, Tuple
 from urllib.parse import quote
 
-os.environ.setdefault("GRADIO_TEMP_DIR", "/tmp/vidsearch-gradio")
+os.environ.setdefault("GRADIO_TEMP_DIR", os.path.join(tempfile.gettempdir(), "vidsearch-gradio"))
 os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
 os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 

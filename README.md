@@ -1,14 +1,3 @@
----
-title: VidSearch
-emoji: 🎬
-colorFrom: blue
-colorTo: purple
-sdk: gradio
-sdk_version: 6.32.0
-app_file: app.py
-pinned: false
----
-
 <h1 align="center">🎬 VidSearch</h1>
 <p align="center"><b>Search inside videos with plain English.</b><br>
 <code>"person in a red shirt"</code> → <code>2:31</code></p>
