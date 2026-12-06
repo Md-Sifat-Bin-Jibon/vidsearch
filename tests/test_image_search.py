@@ -65,10 +65,20 @@ def test_cli_routes_to_search_image(monkeypatch, tmp_path):
     called = {}
 
     class Stub:
-        def search_image(self, path, k):
-            called.update(path=path, k=k)
+        def search_image(self, path, k, videos=None):
+            called.update(path=path, k=k, videos=videos)
             return [{"score": 1.0, "video": "/v.mp4", "t": 2.0, "time": "0:02"}]
 
     monkeypatch.setattr(cli.VidSearch, "load", classmethod(lambda cls, db: Stub()))
     cli.main(["search", "--image", str(query_img), "-k", "3"])
-    assert called == {"path": str(query_img), "k": 3}
+    assert called == {"path": str(query_img), "k": 3, "videos": None}
+
+
+def test_search_image_rejects_broken_file(tmp_path):    
+    vs, _ = _make_indexed(tmp_path)
+    broken = tmp_path / "broken.jpg"
+    broken.write_bytes(b"not an image")
+    
+    with pytest.raises(SystemExit, match="broken.jpg"):
+        vs.search_image(str(broken))
+        
