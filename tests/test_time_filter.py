@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from vidsearch.cli import _parse_time
+from vidsearch.cli import _parse_time, main
 from vidsearch.core import VidSearch, time_overlaps
 from vidsearch.indexes.numpy_index import NumpyIndex
 from vidsearch.transcript import TranscriptIndex
@@ -117,22 +117,15 @@ def test_parse_time_rejects_negative():
             _parse_time(bad)
 
 
-def test_cli_rejects_from_after_to(monkeypatch, capsys):
+def test_cli_rejects_from_after_to():
     """--from > --to must fail with a clear message, not silently return no hits."""
-    import sys as _sys
-    from vidsearch import cli as _cli
-
-    monkeypatch.setattr(_sys, "argv", None)
     with pytest.raises(SystemExit) as e:
-        _cli.main(["search", "query", "--from", "10", "--to", "5"])
+        main(["search", "query", "--from", "10", "--to", "5"])
     assert "--from" in str(e.value) and "--to" in str(e.value)
 
 
 def test_cli_allows_from_equal_to():
     """--from == --to is a valid instant window; it must pass validation (fails later on missing index)."""
-    import sys as _sys
-    from vidsearch import cli as _cli
-
     with pytest.raises(SystemExit) as e:
-        _cli.main(["search", "query", "--from", "5", "--to", "5"])
+        main(["search", "query", "--from", "5", "--to", "5"])
     assert "can never match" not in str(e.value)
