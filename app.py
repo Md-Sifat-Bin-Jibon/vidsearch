@@ -1,5 +1,6 @@
 """Gradio demo for VidSearch: upload a video, search it in plain English, click a hit to jump the player."""
 
+import hashlib
 import html
 import json
 import os
@@ -18,6 +19,7 @@ from vidsearch import VidSearch  # noqa: E402
 
 UPLOAD_DIR = os.environ["GRADIO_TEMP_DIR"]
 SAMPLE_URL = "https://mdn.github.io/shared-assets/videos/flower.mp4"
+SAMPLE_SHA256 = "0cd83d944a6ca7822b4a8306cecc60a36e859b041f6702c6a1ad9ead78924451"
 
 # Runs once on page load (Gradio 6 moved js= from Blocks to launch). Result rows
 # call seekTo() from inline onclick; <script> tags inside gr.HTML never execute.
@@ -130,6 +132,11 @@ def index_sample() -> Tuple[str, Any]:
             urllib.request.urlretrieve(SAMPLE_URL, dest)
         except Exception as e:
             return f"Could not download sample: {e}", gr.skip()
+        with open(dest, "rb") as f:
+            digest = hashlib.sha256(f.read()).hexdigest()
+        if digest != SAMPLE_SHA256:
+            os.remove(dest)
+            return "Sample download corrupted (sha256 mismatch).", gr.skip()
     return index_video(dest)
 
 
