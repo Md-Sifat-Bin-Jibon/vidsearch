@@ -194,7 +194,8 @@ def main(argv=None):
                 ocr_kw={"languages": a.ocr_langs.split(",")},
                 ocr_every=a.ocr_every,
             )
-        vs.add_path(a.path, workers=a.workers, incremental=incremental, save_to=a.out if a.resume else None)
+        vs.add_path(a.path, exclude=a.exclude, workers=a.workers,
+                    incremental=incremental, save_to=a.out if a.resume else None)
         vs.save(a.out)
         print(f"saved index to {a.out}")
     elif a.cmd == "info":
