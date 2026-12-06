@@ -2,6 +2,7 @@ import fnmatch
 import json
 import os
 import sys
+from collections import Counter
 from typing import List, Optional
 
 try:
@@ -12,7 +13,7 @@ except ImportError:  # the progress bar is optional; indexing still works withou
 from . import encoders, extractors, indexes, transcribers  # noqa: F401  (registers plugins)
 from . import ocr as _ocr_plugins  # noqa: F401
 from .registry import ENCODERS, EXTRACTORS, INDEXES, OCRS, TRANSCRIBERS, get
-from .transcript import TranscriptIndex
+from .transcript import TranscriptIndex, tokenize
 
 VIDEO_EXT = {".avi", ".flv", ".m4v", ".mkv", ".mov", ".mp4", ".mpeg", ".mpg", ".ts", ".webm", ".wmv"}
 
@@ -93,6 +94,13 @@ class VidSearch:
         if buf:
             self.index.add(self.encoder.encode_images(buf), metas)
             n += len(buf)
+        if self.ocr is not None:
+            wm = self._drop_watermark_words(os.path.abspath(path))
+            if verbose and wm["words"]:
+                print(
+                    f"dropped {wm['words']} watermark word(s) and {wm['segments']} "
+                    f"now-empty text segment(s) from {path}"
+                )
         if self.transcriber is not None:
             n_seg = 0
             for start, end, text in self.transcriber.segments(path):
@@ -117,6 +125,38 @@ class VidSearch:
             except Exception:
                 return None
         return None
+
+    def _drop_watermark_words(self, video: str, share: float = 0.6, min_segments: int = 3) -> dict:
+        """Remove watermark words from this video's on-screen text (issue #29).
+
+        A channel handle or series title burned into almost every frame matches
+        many queries and drowns real hits. Any word appearing in more than
+        `share` of the video's OCR'd segments is removed from them; segments
+        left with no text at all are dropped. Needs at least `min_segments`
+        segments so a single static caption can never qualify as a watermark.
+        """
+        segs = [s for s in self.screen_text.segments if s["video"] == video]
+        if len(segs) < min_segments:
+            return {"words": 0, "segments": 0}
+        counts: Counter = Counter()
+        for s in segs:
+            counts.update(set(tokenize(s["text"])))
+        watermark = {w for w, c in counts.items() if c / len(segs) > share}
+        if not watermark:
+            return {"words": 0, "segments": 0}
+        words_removed = 0
+        for s in segs:
+            words = s["text"].split()
+            kept = [w for w in words if not (set(tokenize(w)) & watermark)]
+            words_removed += len(words) - len(kept)
+            s["text"] = " ".join(kept)  # may become empty -> dropped below
+        before = sum(1 for s in self.screen_text.segments if s["video"] == video)
+        self.screen_text.segments = [
+            s for s in self.screen_text.segments
+            if s["video"] != video or s["text"].strip()
+        ]
+        after = sum(1 for s in self.screen_text.segments if s["video"] == video)
+        return {"words": words_removed, "segments": before - after}
 
     def add_path(self, path: str) -> int:
         """Index a video file or a folder of videos.
