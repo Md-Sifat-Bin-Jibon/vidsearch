@@ -7,7 +7,7 @@ os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
 os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 
 from .core import VidSearch, fmt_ts
-from .export import ensure_ffmpeg, export_clips
+from .export import ensure_ffmpeg, export_clips, write_csv, write_srt
 from .report import write_html_report
 
 
@@ -126,6 +126,15 @@ def _show_info(db: str):
         print(f"  {os.path.basename(v):<40} {s['frames']:>6} frames  {fmt_ts(s['t_min'])}-{fmt_ts(s['t_max'])}")
 
 
+def _write_outputs(res, args):
+    """Write --csv/--srt result files when set (messages go to stderr so --json stays clean)."""
+    for name, writer in (("csv", write_csv), ("srt", write_srt)):
+        path = getattr(args, name, None)
+        if path:
+            writer(res, path)
+            print(f"saved {path}", file=sys.stderr)
+
+
 def main(argv=None):
     _use_utf8_output()
     p = argparse.ArgumentParser(prog="vidsearch", description="Search inside videos with natural language.")
@@ -165,6 +174,8 @@ def main(argv=None):
     s.add_argument("--to", dest="t_to", type=_parse_time, metavar="TIME",
                    help="only show hits at/before TIME, e.g. 300 or 5:00")
     s.add_argument("--export", metavar="DIR", help="cut a +/-3s clip around each hit into DIR (needs ffmpeg)")
+    s.add_argument("--csv", metavar="PATH", help="also write the results as CSV to this path")
+    s.add_argument("--srt", metavar="PATH", help="also write the results as SRT chapter entries to this path")
 
     n = sub.add_parser("info", help="Show what an existing index contains")
     n.add_argument("--db", default=".vidsearch")
@@ -209,6 +220,7 @@ def main(argv=None):
             res = vs.search_image(a.image, a.k, videos=a.videos, window=a.window, t_min=a.t_from, t_max=a.t_to)
             _print_results(res, a.json)
             _export(res, a.export)
+            _write_outputs(res, a)
             if a.html:
                 write_html_report(res, a.html, query=os.path.basename(a.image))
                 if not a.json:
@@ -219,6 +231,7 @@ def main(argv=None):
             res = vs.search(q, a.k, mode=a.mode, videos=a.videos, window=a.window, t_min=a.t_from, t_max=a.t_to)
             _print_results(res, a.json)
             _export(res, a.export)
+            _write_outputs(res, a)
             if a.html:
                 write_html_report(res, a.html, query=q)
                 if not a.json:
