@@ -58,6 +58,8 @@ def _parse_time(value: str) -> float:
         nums = [float(p) for p in parts]
     except ValueError:
         raise argparse.ArgumentTypeError(f"invalid time '{value}': use seconds, mm:ss or hh:mm:ss") from None
+    if any(n < 0 for n in nums):
+        raise argparse.ArgumentTypeError(f"invalid time '{value}': times cannot be negative")
     h = nums[0] if len(nums) == 3 else 0.0
     m = nums[-2] if len(nums) >= 2 else 0.0
     return h * 3600 + m * 60 + nums[-1]
@@ -195,6 +197,11 @@ def main(argv=None):
             raise SystemExit(f"File not found: {a.image}")
         if a.window < 0:
             raise SystemExit(f"--window must be >= 0 (hits merge within this many seconds), got {a.window:g}")
+        if a.t_from is not None and a.t_to is not None and a.t_from > a.t_to:
+            raise SystemExit(
+                f"--from ({a.t_from:g}s) is after --to ({a.t_to:g}s): the range can never match. "
+                "Did you mean to swap them?"
+            )
         if a.export:
             ensure_ffmpeg()
         vs = VidSearch.load(a.db)
