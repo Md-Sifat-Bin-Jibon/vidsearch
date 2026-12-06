@@ -1,7 +1,13 @@
 import fnmatch
 import json
 import os
+import sys
 from typing import List, Optional
+
+try:
+    from tqdm import tqdm
+except ImportError:  # the progress bar is optional; indexing still works without it
+    tqdm = None
 
 from . import encoders, extractors, indexes, transcribers  # noqa: F401  (registers plugins)
 from . import ocr as _ocr_plugins  # noqa: F401
@@ -25,6 +31,8 @@ def fmt_ts(sec: float) -> str:
 
 def merge_hits(hits, window: float = 3.0):
     """Collapse hits from the same video within `window` seconds; keep best score."""
+    if window < 0:
+        raise ValueError(f"window must be >= 0, got {window}")
     out = []
     for score, meta in sorted(hits, key=lambda h: -h[0]):
         if any(o["video"] == meta["video"] and abs(o["t"] - meta["t"]) <= window for _, o in out):
@@ -49,7 +57,7 @@ class VidSearch:
         ocr_every: float = 2.0,
     ):
         self.encoder_name, self.index_name = encoder, index
-        self.extractor_name, self.fps = extractor, fps 
+        self.extractor_name, self.fps = extractor, fps
         self.encoder_kw = encoder_kw or {}
         self.encoder = get(ENCODERS, encoder, **self.encoder_kw)
         self.extractor = get(EXTRACTORS, extractor, fps=fps)
@@ -65,7 +73,11 @@ class VidSearch:
     def add_video(self, path: str, verbose=True) -> int:
         buf, metas, n = [], [], 0
         last_ocr_t, last_text = None, None
-        for t, img in self.extractor.frames(path):
+        frames = self.extractor.frames(path)
+        if verbose and tqdm is not None:
+            # disable=None hides the bar when stderr is not a TTY (pipes, CI, --json)
+            frames = tqdm(frames, desc=os.path.basename(path), unit="frame", disable=None)
+        for t, img in frames:
             if self.ocr is not None and (last_ocr_t is None or t - last_ocr_t >= self.ocr_every):
                 last_ocr_t = t
                 text = self.ocr.read(img)
@@ -92,20 +104,65 @@ class VidSearch:
             print(f"indexed {n} frames from {path}")
         return n
 
+    @staticmethod
+    def _index_count(index) -> Optional[int]:
+        """Best-effort vector count for any backend; None when it cannot be determined."""
+        metas = getattr(index, "metas", None)
+        if metas is not None:
+            return len(metas)
+        collection = getattr(index, "_collection", None)  # chroma backend
+        if collection is not None:
+            try:
+                return collection.count()
+            except Exception:
+                return None
+        return None
+
     def add_path(self, path: str) -> int:
+        """Index a video file or a folder of videos.
+
+        When indexing a folder, a file that cannot be fully indexed is reported on
+        stderr instead of aborting the whole run, so one broken download can no
+        longer discard the work already done on the other files. Frames decoded
+        before the failure stay in the index (they are valid data); the warning
+        says exactly how many were kept when the backend can count them.
+        """
         if os.path.isdir(path):
-            total = 0
+            total, failed = 0, []
             for root, _, files in os.walk(path):
                 for f in sorted(files):
                     if os.path.splitext(f)[1].lower() in VIDEO_EXT:
-                        total += self.add_video(os.path.join(root, f))
+                        fp = os.path.join(root, f)
+                        before = self._index_count(getattr(self, "index", None))
+                        try:
+                            total += self.add_video(fp)
+                        except (SystemExit, Exception) as e:
+                            failed.append(fp)
+                            kept = None
+                            if before is not None:
+                                after = self._index_count(self.index)
+                                if after is not None:
+                                    kept = after - before
+                            if kept:
+                                print(
+                                    f"{f}: interrupted after {kept} frame(s) were indexed "
+                                    f"(kept in the index): {e}",
+                                    file=sys.stderr,
+                                )
+                            else:
+                                print(f"skipped {f}: {e}", file=sys.stderr)
+            if failed:
+                print(
+                    f"{len(failed)} file(s) could not be fully indexed; everything else was saved",
+                    file=sys.stderr,
+                )
             return total
         return self.add_video(path)
 
     # ---- search ----
-    def _format(self, hits, k: int) -> List[dict]:
+    def _format(self, hits, k: int, window: float = 3.0) -> List[dict]:
         out = []
-        for s, m in merge_hits(hits)[:k]:
+        for s, m in merge_hits(hits, window)[:k]:
             r = {"score": round(s, 4), "video": m["video"], "t": m["t"], "time": fmt_ts(m["t"])}
             r["source"] = m.get("source", "visual")
             if "text" in m:
@@ -113,9 +170,11 @@ class VidSearch:
             out.append(r)
         return out
 
-    def search(self, query: str, k: int = 5, mode: str = "auto", videos: Optional[List[str]] = None) -> List[dict]:
+    def search(self, query: str, k: int = 5, mode: str = "auto", videos: Optional[List[str]] = None,
+               window: float = 3.0) -> List[dict]:
         """mode: visual, speech, text (on-screen), hybrid, or auto (hybrid if any text index exists).
-        videos: optional name/glob patterns; only hits from matching videos are returned."""
+        videos: optional name/glob patterns; only hits from matching videos are returned.
+        window: hits from the same video within `window` seconds are merged (best score kept)."""
         fetch = k * 20 if videos else k * 5
         if mode == "auto":
             mode = "hybrid" if len(self.transcript) or len(self.screen_text) else "visual"
@@ -131,34 +190,35 @@ class VidSearch:
             speech = [h for h in speech if match_video(h[1]["video"], videos)]
             screen = [h for h in screen if match_video(h[1]["video"], videos)]
         if mode == "speech":
-            return self._format(speech, k)
+            return self._format(speech, k, window)
         if mode == "text":
-            return self._format(screen, k)
+            return self._format(screen, k, window)
         q = self.encoder.encode_text([query])[0]
         visual = self.index.search(q, fetch)
         if videos:
             visual = [h for h in visual if match_video(h[1]["video"], videos)]
         if mode == "visual":
-            return self._format(visual, k)
+            return self._format(visual, k, window)
         # Hybrid: visual cosine scores are small (~0.0-0.2), so rescale them to at most 0.8.
         # A full keyword match in speech/on-screen text (score 1.0) therefore outranks the best visual frame.
         top = max((s for s, _ in visual), default=0)
         scaled = [(0.8 * s / top if top > 0 else 0.0, m) for s, m in visual]
-        return self._format(scaled + speech + screen, k)
+        return self._format(scaled + speech + screen, k, window)
 
-    def search_image(self, path: str, k: int = 5, videos: Optional[List[str]] = None) -> List[dict]:
+    def search_image(self, path: str, k: int = 5, videos: Optional[List[str]] = None,
+                     window: float = 3.0) -> List[dict]:
         from PIL import Image, UnidentifiedImageError
         # wrap PIL's UnidentifiedImageError in SystemExit so that the CLI can catch it and print a nice message
         try:
             img = Image.open(path).convert("RGB")
         except UnidentifiedImageError:
             raise SystemExit(f"Failed to identify image file: {path}")
-        
+
         q = self.encoder.encode_images([img])[0]
         hits = self.index.search(q, k * 20 if videos else k * 5)
         if videos:
             hits = [h for h in hits if match_video(h[1]["video"], videos)]
-        return self._format(hits, k)
+        return self._format(hits, k, window)
 
 
     # ---- persistence ----
@@ -170,15 +230,20 @@ class VidSearch:
             self.screen_text.save(path)
         with open(os.path.join(path, "config.json"), "w") as f:
             json.dump(
-                    {"encoder": self.encoder_name, 
-                    "index": self.index_name, 
+                    {"encoder": self.encoder_name,
+                    "index": self.index_name,
                     "encoder_kw": self.encoder_kw,
                     "extractor": self.extractor_name,
-                    "fps":  self.fps }, 
+                    "fps":  self.fps },
                     f,)
 
     @classmethod
-    def load(cls, path: str) -> "VidSearch":
+    def load(cls, path: str, load_encoder: bool = True) -> "VidSearch":
+        """Load a saved index from `path`.
+
+        With `load_encoder=False` the image/text encoder is not instantiated, which
+        avoids downloading the model for metadata-only commands like `vidsearch info`.
+        """
         if not os.path.exists(os.path.join(path, "config.json")):
             raise SystemExit(f"No index found at '{path}'. Run: vidsearch index <video-or-folder> first.")
         with open(os.path.join(path, "config.json")) as f:
@@ -186,7 +251,7 @@ class VidSearch:
         obj = cls.__new__(cls)
         obj.encoder_name, obj.index_name = cfg["encoder"], cfg["index"]
         obj.encoder_kw = cfg.get("encoder_kw", {})
-        obj.encoder = get(ENCODERS, cfg["encoder"], **obj.encoder_kw)
+        obj.encoder = get(ENCODERS, cfg["encoder"], **obj.encoder_kw) if load_encoder else None
         obj.index = INDEXES[cfg["index"]].load(path)
         # Older indexes have no "extractor"/"fps" in config.json: fall back to
         # the defaults they were built with.

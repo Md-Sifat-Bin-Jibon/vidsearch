@@ -6,7 +6,7 @@ import sys
 os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
 os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 
-from .core import VidSearch
+from .core import VidSearch, fmt_ts
 from .export import ensure_ffmpeg, export_clips
 from .report import write_html_report
 
@@ -20,6 +20,9 @@ def _use_utf8_output() -> None:
         encoding = (getattr(stream, "encoding", None) or "").lower().replace("-", "").replace("_", "")
         if encoding != "utf8" and hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
+
+
+LOW_SCORE = 0.05  # below this, the best hit is unlikely to be what the user is looking for
 
 
 def _print_results(res, as_json: bool):
@@ -38,6 +41,12 @@ def _print_results(res, as_json: bool):
             snippet = r["text"] if len(r["text"]) <= 70 else r["text"][:67] + "..."
             line += f'  "{snippet}"'
         print(line)
+    if top < LOW_SCORE:
+        print(
+            f"No strong match found (best score {top:.3f}). Try rephrasing the query, "
+            "re-indexing at higher --fps, or a bigger --model.",
+            file=sys.stderr,
+        )
 
 
 def _export(res, out_dir):
@@ -46,6 +55,59 @@ def _export(res, out_dir):
         return
     for path in export_clips(res, out_dir):
         print(f"exported {path}", file=sys.stderr)
+
+
+def _index_metas(index):
+    """Frame metadata for any backend: a plain list on numpy/faiss, fetched on demand for chroma."""
+    metas = getattr(index, "metas", None)
+    if metas is not None:
+        return metas
+    collection = getattr(index, "_collection", None)
+    if collection is not None:
+        return collection.get(include=["metadatas"]).get("metadatas") or []
+    return []
+
+
+def _disk_usage(path: str) -> int:
+    total = 0
+    for root, _, files in os.walk(path):
+        for f in files:
+            try:
+                total += os.path.getsize(os.path.join(root, f))
+            except OSError:
+                pass
+    return total
+
+
+def _human_bytes(n: float) -> str:
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024 or unit == "TB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024.0
+
+
+def _show_info(db: str):
+    """Print a one-screen summary of what a saved index contains."""
+    vs = VidSearch.load(db, load_encoder=False)  # metadata only: no model download, runs instantly
+    metas = _index_metas(vs.index)
+    by_video = {}
+    for m in metas:
+        v = by_video.setdefault(m["video"], {"frames": 0, "t_min": m["t"], "t_max": m["t"]})
+        v["frames"] += 1
+        v["t_min"] = min(v["t_min"], m["t"])
+        v["t_max"] = max(v["t_max"], m["t"])
+    enc_kw = ", ".join(f"{k}={v}" for k, v in vs.encoder_kw.items())
+    print(f"index           {os.path.abspath(db)}")
+    print(f"encoder         {vs.encoder_name}" + (f" ({enc_kw})" if enc_kw else ""))
+    print(f"index backend   {vs.index_name}")
+    print(f"extractor       {vs.extractor_name} @ {vs.fps:g} fps")
+    print(f"frames          {len(metas)}")
+    print(f"videos          {len(by_video)}")
+    print(f"speech          {len(vs.transcript)} segments")
+    print(f"on-screen text  {len(vs.screen_text)} segments")
+    print(f"size on disk    {_human_bytes(_disk_usage(db))}")
+    for v, s in sorted(by_video.items()):
+        print(f"  {os.path.basename(v):<40} {s['frames']:>6} frames  {fmt_ts(s['t_min'])}-{fmt_ts(s['t_max'])}")
 
 
 def main(argv=None):
@@ -57,6 +119,7 @@ def main(argv=None):
     i.add_argument("path")
     i.add_argument("-o", "--out", default=".vidsearch")
     i.add_argument("--encoder", default="siglip")
+    i.add_argument("--device", help="device for the encoder: cpu | cuda | mps (default: auto-detect)")
     i.add_argument("--index", default="numpy", help="numpy | faiss | chroma")
     i.add_argument("--model", help="open_clip model name, e.g. ViT-SO400M-14-SigLIP-384 (more accurate, bigger)")
     i.add_argument("--pretrained", help="open_clip pretrained tag, e.g. webli")
@@ -79,11 +142,16 @@ def main(argv=None):
     s.add_argument("--mode", default="auto", choices=["auto", "visual", "speech", "text", "hybrid"])
     s.add_argument("--video", dest="videos", action="append", metavar="NAME_OR_GLOB",
                    help="restrict results to matching videos, e.g. --video lecture1.mp4 or --video 'lecture*' (repeat)")
+    s.add_argument("--window", type=float, default=3.0, metavar="SECONDS",
+                   help="merge hits from the same video within SECONDS (default: 3)")
     s.add_argument("--export", metavar="DIR", help="cut a +/-3s clip around each hit into DIR (needs ffmpeg)")
+
+    n = sub.add_parser("info", help="Show what an existing index contains")
+    n.add_argument("--db", default=".vidsearch")
 
     a = p.parse_args(argv)
     if a.cmd == "index":
-        kw = {k: v for k, v in {"model": a.model, "pretrained": a.pretrained}.items() if v}
+        kw = {k: v for k, v in {"model": a.model, "pretrained": a.pretrained, "device": a.device}.items() if v}
         tkw = {k: v for k, v in {"model": a.whisper_model, "language": a.language}.items() if v}
         vs = VidSearch(
             encoder=a.encoder,
@@ -100,16 +168,20 @@ def main(argv=None):
         vs.add_path(a.path)
         vs.save(a.out)
         print(f"saved index to {a.out}")
+    elif a.cmd == "info":
+        _show_info(a.db)
     else:
         if a.image and a.query:
             raise SystemExit("Give either a text query or --image, not both.")
         if a.image and not os.path.isfile(a.image):
             raise SystemExit(f"File not found: {a.image}")
+        if a.window < 0:
+            raise SystemExit(f"--window must be >= 0 (hits merge within this many seconds), got {a.window:g}")
         if a.export:
             ensure_ffmpeg()
         vs = VidSearch.load(a.db)
         if a.image:
-            res = vs.search_image(a.image, a.k, videos=a.videos)
+            res = vs.search_image(a.image, a.k, videos=a.videos, window=a.window)
             _print_results(res, a.json)
             _export(res, a.export)
             if a.html:
@@ -119,7 +191,7 @@ def main(argv=None):
             return
         queries = [a.query] if a.query else iter(lambda: input("query> ").strip(), "")
         for q in queries:
-            res = vs.search(q, a.k, mode=a.mode, videos=a.videos)
+            res = vs.search(q, a.k, mode=a.mode, videos=a.videos, window=a.window)
             _print_results(res, a.json)
             _export(res, a.export)
             if a.html:

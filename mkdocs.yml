@@ -6,8 +6,10 @@ exclude_docs: |
   requirements.txt
 nav:
   - Getting started: index.md
+  - How it works: architecture.md
   - Command-line reference: cli.md
   - Python API: api.md
+  - FAQ: faq.md
 plugins:
   - search
   - mkdocstrings:
