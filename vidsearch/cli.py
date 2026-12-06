@@ -79,6 +79,8 @@ def main(argv=None):
     s.add_argument("--mode", default="auto", choices=["auto", "visual", "speech", "text", "hybrid"])
     s.add_argument("--video", dest="videos", action="append", metavar="NAME_OR_GLOB",
                    help="restrict results to matching videos, e.g. --video lecture1.mp4 or --video 'lecture*' (repeat)")
+    s.add_argument("--window", type=float, default=3.0, metavar="SECONDS",
+                   help="merge hits from the same video within SECONDS (default: 3)")
     s.add_argument("--export", metavar="DIR", help="cut a +/-3s clip around each hit into DIR (needs ffmpeg)")
 
     a = p.parse_args(argv)
@@ -109,7 +111,7 @@ def main(argv=None):
             ensure_ffmpeg()
         vs = VidSearch.load(a.db)
         if a.image:
-            res = vs.search_image(a.image, a.k, videos=a.videos)
+            res = vs.search_image(a.image, a.k, videos=a.videos, window=a.window)
             _print_results(res, a.json)
             _export(res, a.export)
             if a.html:
@@ -119,7 +121,7 @@ def main(argv=None):
             return
         queries = [a.query] if a.query else iter(lambda: input("query> ").strip(), "")
         for q in queries:
-            res = vs.search(q, a.k, mode=a.mode, videos=a.videos)
+            res = vs.search(q, a.k, mode=a.mode, videos=a.videos, window=a.window)
             _print_results(res, a.json)
             _export(res, a.export)
             if a.html:
