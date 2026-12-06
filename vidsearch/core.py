@@ -52,15 +52,22 @@ def fmt_ts(sec: float) -> str:
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
-def merge_hits(hits, window: float = 3.0):
+def merge_hits(hits, window: float = 3.0, top_per_video: Optional[int] = None):
     """Collapse hits from the same video within `window` seconds; keep best score."""
     if window < 0:
         raise ValueError(f"window must be >= 0, got {window}")
+    if top_per_video is not None and top_per_video < 1:
+        raise ValueError("top_per_video must be at least 1")
+    times_by_video = {}
     out = []
     for score, meta in sorted(hits, key=lambda h: -h[0]):
-        if any(o["video"] == meta["video"] and abs(o["t"] - meta["t"]) <= window for _, o in out):
+        times = times_by_video.setdefault(meta["video"], [])
+        if top_per_video is not None and len(times) >= top_per_video:
+            continue
+        if any(abs(t - meta["t"]) <= window for t in times):
             continue
         out.append((score, meta))
+        times.append(meta["t"])
     return out
 
 
@@ -398,9 +405,38 @@ class VidSearch:
         return total
 
     # ---- search ----
-    def _format(self, hits, k: int, window: float = 3.0, sort: str = "score") -> List[dict]:
+    def _ranked_search(self, sources, k, videos, window, t_min, t_max, sort, top_per_video, hybrid=False):
+        fetch = k * 20 if videos else k * 5
+        while True:
+            hits = []
+            unseen_scores = []
+            for index, query in sources:
+                batch = index.search(query, fetch)
+                tail = batch[-1][0] if batch and len(batch) == fetch else None
+                if videos:
+                    batch = [h for h in batch if match_video(h[1]["video"], videos)]
+                if t_min is not None or t_max is not None:
+                    batch = [h for h in batch if time_overlaps(h[1], t_min, t_max)]
+                if hybrid and index is self.index:
+                    # A full keyword match should outrank the best visual frame.
+                    top = max((s for s, _ in batch), default=0)
+                    if tail is not None:
+                        tail = 0.8 * tail / top if top > 0 else 0.8
+                    batch = [(0.8 * s / top if top > 0 else 0.0, m) for s, m in batch]
+                if tail is not None:
+                    unseen_scores.append(tail)
+                hits.extend(batch)
+            ranked = merge_hits(hits, window, top_per_video)[:k]
+            if top_per_video is None or not unseen_scores or k <= 0:
+                break
+            # In hybrid mode a deeper hit from one source can outrank a result from another.
+            if len(ranked) == k and (not hybrid or ranked[-1][0] > max(unseen_scores)):
+                break
+            # A long video may occupy the entire first page of candidates.
+            fetch *= 2
+
         out = []
-        for s, m in merge_hits(hits, window)[:k]:
+        for s, m in ranked:
             r = {"score": round(s, 4), "video": m["video"], "t": m["t"], "time": fmt_ts(m["t"])}
             r["source"] = m.get("source", "visual")
             if "text" in m:
@@ -412,16 +448,16 @@ class VidSearch:
 
     def search(self, query: str, k: int = 5, mode: str = "auto", videos: Optional[List[str]] = None,
                window: float = 3.0, t_min: Optional[float] = None, t_max: Optional[float] = None,
-               sort: str = "score") -> List[dict]:
+               sort: str = "score", top_per_video: Optional[int] = None) -> List[dict]:
         """mode: visual, speech, text (on-screen), hybrid, or auto (hybrid if any text index exists).
         videos: optional name/glob patterns; only hits from matching videos are returned.
         window: hits from the same video within `window` seconds are merged (best score kept).
         t_min/t_max: optional seconds; only hits overlapping that time span are returned.
+        top_per_video: optional maximum number of hits from each video.
         sort: 'score' (default, best matches first) or 'time' (the top-k merged hits
         in chronological order by timestamp, then video name)."""
         if sort not in ("score", "time"):
             raise ValueError(f"Unknown sort '{sort}'. Use score or time.")
-        fetch = k * 20 if videos else k * 5
         if mode == "auto":
             mode = "hybrid" if len(self.transcript) or len(self.screen_text) else "visual"
         if mode not in ("visual", "speech", "text", "hybrid"):
@@ -430,35 +466,19 @@ class VidSearch:
             raise SystemExit("This index has no transcript. Re-index with: vidsearch index <path> --transcribe")
         if mode == "text" and not len(self.screen_text):
             raise SystemExit("This index has no on-screen text. Re-index with: vidsearch index <path> --ocr")
-        speech = self.transcript.search(query, fetch) if mode in ("speech", "hybrid") else []
-        screen = self.screen_text.search(query, fetch) if mode in ("text", "hybrid") else []
-        if videos:
-            speech = [h for h in speech if match_video(h[1]["video"], videos)]
-            screen = [h for h in screen if match_video(h[1]["video"], videos)]
-        if t_min is not None or t_max is not None:
-            speech = [h for h in speech if time_overlaps(h[1], t_min, t_max)]
-            screen = [h for h in screen if time_overlaps(h[1], t_min, t_max)]
-        if mode == "speech":
-            return self._format(speech, k, window, sort)
-        if mode == "text":
-            return self._format(screen, k, window, sort)
-        q = self.encoder.encode_text([query])[0]
-        visual = self.index.search(q, fetch)
-        if videos:
-            visual = [h for h in visual if match_video(h[1]["video"], videos)]
-        if t_min is not None or t_max is not None:
-            visual = [h for h in visual if time_overlaps(h[1], t_min, t_max)]
-        if mode == "visual":
-            return self._format(visual, k, window, sort)
-        # Hybrid: visual cosine scores are small (~0.0-0.2), so rescale them to at most 0.8.
-        # A full keyword match in speech/on-screen text (score 1.0) therefore outranks the best visual frame.
-        top = max((s for s, _ in visual), default=0)
-        scaled = [(0.8 * s / top if top > 0 else 0.0, m) for s, m in visual]
-        return self._format(scaled + speech + screen, k, window, sort)
+        sources = []
+        if mode in ("visual", "hybrid"):
+            sources.append((self.index, self.encoder.encode_text([query])[0]))
+        if mode in ("speech", "hybrid"):
+            sources.append((self.transcript, query))
+        if mode in ("text", "hybrid"):
+            sources.append((self.screen_text, query))
+        return self._ranked_search(sources, k, videos, window, t_min, t_max, sort, top_per_video,
+                                   hybrid=mode == "hybrid")
 
     def search_image(self, path: str, k: int = 5, videos: Optional[List[str]] = None,
                      window: float = 3.0, t_min: Optional[float] = None, t_max: Optional[float] = None,
-                     sort: str = "score") -> List[dict]:
+                     sort: str = "score", top_per_video: Optional[int] = None) -> List[dict]:
         """sort: 'score' (default, best matches first) or 'time' (chronological)."""
         if sort not in ("score", "time"):
             raise ValueError(f"Unknown sort '{sort}'. Use score or time.")
@@ -470,12 +490,7 @@ class VidSearch:
             raise SystemExit(f"Failed to identify image file: {path}")
 
         q = self.encoder.encode_images([img])[0]
-        hits = self.index.search(q, k * 20 if videos else k * 5)
-        if videos:
-            hits = [h for h in hits if match_video(h[1]["video"], videos)]
-        if t_min is not None or t_max is not None:
-            hits = [h for h in hits if time_overlaps(h[1], t_min, t_max)]
-        return self._format(hits, k, window, sort)
+        return self._ranked_search([(self.index, q)], k, videos, window, t_min, t_max, sort, top_per_video)
 
 
     # ---- persistence ----

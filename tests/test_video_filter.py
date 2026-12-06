@@ -1,6 +1,8 @@
 """Tests for the --video name/glob filter (issue #45)."""
 import numpy as np
+import pytest
 
+from vidsearch import cli
 from vidsearch.core import VidSearch, match_video
 from vidsearch.indexes.numpy_index import NumpyIndex
 from vidsearch.transcript import TranscriptIndex
@@ -82,3 +84,26 @@ def test_search_no_filter_unchanged():
 def test_search_filter_matches_nothing():
     vs = _vs_with_visual_and_speech()
     assert vs.search("anything", k=5, mode="visual", videos=["zebra.mp4"]) == []
+
+
+@pytest.mark.parametrize("mode", ["visual", "speech", "text", "hybrid", "auto"])
+def test_per_video_cap_finds_lower_ranked_videos(mode):
+    vs = _vs_with_visual_and_speech()
+    vs.index = NumpyIndex()
+    for n in range(56):
+        video = "long.mp4" if n < 55 else "short.mp4"
+        vs.index.add(np.array([[1 - n / 100, 0, 0, 0]], dtype="float32"), [{"video": video, "t": n * 5}])
+        vs.transcript.add(video, n * 5, n * 5 + 1, "shared")
+        vs.screen_text.add(video, n * 5, n * 5 + 1, "shared")
+    results = vs.search("shared", k=2, mode=mode, videos=["*.mp4"], top_per_video=1)
+    assert [hit["video"] for hit in results] == ["long.mp4", "short.mp4"]
+    filtered = vs.search("shared", k=2, mode=mode, videos=["short*"], top_per_video=1)
+    assert [hit["video"] for hit in filtered] == ["short.mp4"]
+
+    two_per_video = vs.search("shared", k=3, mode=mode, top_per_video=2)
+    assert [hit["video"] for hit in two_per_video] == ["long.mp4", "long.mp4", "short.mp4"]
+
+
+def test_cli_rejects_zero_per_video_cap():
+    with pytest.raises(SystemExit, match="--top-per-video must be at least 1"):
+        cli.main(["search", "shared", "--top-per-video", "0"])

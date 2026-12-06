@@ -1,3 +1,5 @@
+import json
+
 import numpy as np
 import pytest
 from PIL import Image
@@ -81,3 +83,19 @@ def test_search_image_rejects_broken_file(tmp_path):
 
     with pytest.raises(SystemExit, match="broken.jpg"):
         vs.search_image(str(broken))
+
+
+def test_cli_image_caps_hits_per_video(tmp_path, monkeypatch, capsys):
+    vs, query = _make_indexed(tmp_path)
+    monkeypatch.setattr(VidSearch, "load", lambda *args, **kwargs: vs)
+    cli.main(["search", "--image", query, "--top-per-video", "1", "--json"])
+    assert [hit["t"] for hit in json.loads(capsys.readouterr().out)] == [1.0]
+
+
+def test_cli_image_cap_with_time_filter_and_sort(tmp_path, monkeypatch, capsys):
+    vs, query = _make_indexed(tmp_path)
+    red = Image.new("RGB", (8, 8), (255, 0, 0))
+    vs.index.add(vs.encoder.encode_images([red]), [{"video": "/other.mp4", "t": 10.0}])
+    monkeypatch.setattr(VidSearch, "load", lambda *args, **kwargs: vs)
+    cli.main(["search", "--image", query, "--top-per-video", "1", "--from", "5", "--sort", "time", "--json"])
+    assert [hit["t"] for hit in json.loads(capsys.readouterr().out)] == [9.0, 10.0]

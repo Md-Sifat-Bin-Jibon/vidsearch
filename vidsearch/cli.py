@@ -200,6 +200,7 @@ def main(argv=None):
                    help="sort results by score (default) or time (chronological)")
     s.add_argument("--video", dest="videos", action="append", metavar="NAME_OR_GLOB",
                    help="restrict results to matching videos, e.g. --video lecture1.mp4 or --video 'lecture*' (repeat)")
+    s.add_argument("--top-per-video", type=int, metavar="N", help="return at most N hits per video")
     s.add_argument("--window", type=float, default=3.0, metavar="SECONDS",
                    help="merge hits from the same video within SECONDS (default: 3)")
     s.add_argument("--from", dest="t_from", type=_parse_time, metavar="TIME",
@@ -248,6 +249,11 @@ def main(argv=None):
             raise SystemExit("Give either a text query or --image, not both.")
         if a.image and not os.path.isfile(a.image):
             raise SystemExit(f"File not found: {a.image}")
+        options = {"videos": a.videos, "window": a.window, "t_min": a.t_from, "t_max": a.t_to, "sort": a.sort}
+        if a.top_per_video is not None:
+            if a.top_per_video < 1:
+                raise SystemExit("--top-per-video must be at least 1")
+            options["top_per_video"] = a.top_per_video
         if a.window < 0:
             raise SystemExit(f"--window must be >= 0 (hits merge within this many seconds), got {a.window:g}")
         if a.t_from is not None and a.t_to is not None and a.t_from > a.t_to:
@@ -259,8 +265,7 @@ def main(argv=None):
             ensure_ffmpeg()
         vs = VidSearch.load(a.db)
         if a.image:
-            res = vs.search_image(a.image, a.k, videos=a.videos, window=a.window, t_min=a.t_from, t_max=a.t_to,
-                                  sort=a.sort)
+            res = vs.search_image(a.image, a.k, **options)
             _print_results(res, a.json, links=not a.no_links)
             _export(res, a.export)
             _write_outputs(res, a)
@@ -271,8 +276,7 @@ def main(argv=None):
             return
         queries = [a.query] if a.query else iter(lambda: input("query> ").strip(), "")
         for q in queries:
-            res = vs.search(q, a.k, mode=a.mode, videos=a.videos, window=a.window, t_min=a.t_from, t_max=a.t_to,
-                            sort=a.sort)
+            res = vs.search(q, a.k, mode=a.mode, **options)
             _print_results(res, a.json, links=not a.no_links)
             _export(res, a.export)
             _write_outputs(res, a)
