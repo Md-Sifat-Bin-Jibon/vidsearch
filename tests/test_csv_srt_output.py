@@ -59,7 +59,7 @@ def test_write_srt_clamps_negative_start(tmp_path):
 
 def test_cli_writes_csv_and_srt(monkeypatch, tmp_path, capsys):
     class _FakeIndex:
-        def search(self, query, k, mode="auto", videos=None):
+        def search(self, query, k, mode="auto", videos=None, window=3.0, **kwargs):
             return _results()
 
     monkeypatch.setattr(cli.VidSearch, "load", classmethod(lambda cls, path: _FakeIndex()))
@@ -72,7 +72,7 @@ def test_cli_writes_csv_and_srt(monkeypatch, tmp_path, capsys):
 
 def test_cli_without_flags_writes_nothing(monkeypatch, tmp_path, capsys):
     class _FakeIndex:
-        def search(self, query, k, mode="auto", videos=None):
+        def search(self, query, k, mode="auto", videos=None, window=3.0, **kwargs):
             return _results()
 
     monkeypatch.setattr(cli.VidSearch, "load", classmethod(lambda cls, path: _FakeIndex()))
