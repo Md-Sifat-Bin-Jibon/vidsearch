@@ -1,6 +1,7 @@
 import fnmatch
 import json
 import os
+import sys
 from typing import List, Optional
 
 from . import encoders, extractors, indexes, transcribers  # noqa: F401  (registers plugins)
@@ -93,12 +94,25 @@ class VidSearch:
         return n
 
     def add_path(self, path: str) -> int:
+        """Index a video file or a folder of videos.
+
+        When indexing a folder, a file that cannot be opened or decoded is skipped
+        with a warning on stderr instead of aborting the whole run, so one broken
+        download can no longer discard the work already done on the other files.
+        """
         if os.path.isdir(path):
-            total = 0
+            total, failed = 0, []
             for root, _, files in os.walk(path):
                 for f in sorted(files):
                     if os.path.splitext(f)[1].lower() in VIDEO_EXT:
-                        total += self.add_video(os.path.join(root, f))
+                        fp = os.path.join(root, f)
+                        try:
+                            total += self.add_video(fp)
+                        except (SystemExit, Exception) as e:
+                            failed.append(fp)
+                            print(f"skipped {f}: {e}", file=sys.stderr)
+            if failed:
+                print(f"{len(failed)} file(s) could not be indexed and were skipped", file=sys.stderr)
             return total
         return self.add_video(path)
 

@@ -13,6 +13,7 @@ vidsearch index PATH [-o OUTPUT] [--fps FPS] [--index numpy|faiss|chroma]
 - Sampling defaults to one frame per second. Use `--encoder` to choose a registered encoder, or select a model and pretrained tag using `--model` and `--pretrained`.
 - The default index is `numpy`; install the `faiss` or `chroma` extra for those alternative backends.
 - `--transcribe` requires the `speech` extra, and `--ocr` requires the `ocr` extra.
+- In a folder, a file that cannot be opened is skipped with a warning on stderr instead of aborting the run; the index is still saved with the videos that worked. Naming a broken file directly still fails with a clear error.
 
 ## Search an index
 
