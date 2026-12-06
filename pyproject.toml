@@ -17,6 +17,7 @@ chroma = ["chromadb"]
 speech = ["faster-whisper"]
 ocr = ["easyocr"]
 dev = ["pytest", "ruff"]
+app = ["gradio==6.32.0"]
 
 [project.scripts]
 vidsearch = "vidsearch.cli:main"

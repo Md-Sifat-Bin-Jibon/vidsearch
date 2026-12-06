@@ -78,7 +78,7 @@ query ─► SigLIP text vector ────────────────
 ## 🗺️ Roadmap
 - [ ] Scene-change frame extraction
 - [x] Whisper transcript search (hybrid)
-- [ ] Gradio web UI + Hugging Face Space
+- [x] Gradio web UI + Hugging Face Space
 - [ ] YouTube URL source
 - [ ] Multilingual queries (Bangla, Hindi, …)
 - [ ] Search by example image
