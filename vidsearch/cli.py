@@ -22,6 +22,9 @@ def _use_utf8_output() -> None:
             stream.reconfigure(encoding="utf-8")
 
 
+LOW_SCORE = 0.05  # below this, the best hit is unlikely to be what the user is looking for
+
+
 def _print_results(res, as_json: bool):
     if as_json:
         print(json.dumps(res, indent=2))
@@ -38,6 +41,12 @@ def _print_results(res, as_json: bool):
             snippet = r["text"] if len(r["text"]) <= 70 else r["text"][:67] + "..."
             line += f'  "{snippet}"'
         print(line)
+    if top < LOW_SCORE:
+        print(
+            f"No strong match found (best score {top:.3f}). Try rephrasing the query, "
+            "re-indexing at higher --fps, or a bigger --model.",
+            file=sys.stderr,
+        )
 
 
 def _export(res, out_dir):
