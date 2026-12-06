@@ -3,6 +3,11 @@ import json
 import os
 from typing import List, Optional
 
+try:
+    from tqdm import tqdm
+except ImportError:  # the progress bar is optional; indexing still works without it
+    tqdm = None
+
 from . import encoders, extractors, indexes, transcribers  # noqa: F401  (registers plugins)
 from . import ocr as _ocr_plugins  # noqa: F401
 from .registry import ENCODERS, EXTRACTORS, INDEXES, OCRS, TRANSCRIBERS, get
@@ -65,7 +70,11 @@ class VidSearch:
     def add_video(self, path: str, verbose=True) -> int:
         buf, metas, n = [], [], 0
         last_ocr_t, last_text = None, None
-        for t, img in self.extractor.frames(path):
+        frames = self.extractor.frames(path)
+        if verbose and tqdm is not None:
+            # disable=None hides the bar when stderr is not a TTY (pipes, CI, --json)
+            frames = tqdm(frames, desc=os.path.basename(path), unit="frame", disable=None)
+        for t, img in frames:
             if self.ocr is not None and (last_ocr_t is None or t - last_ocr_t >= self.ocr_every):
                 last_ocr_t = t
                 text = self.ocr.read(img)
