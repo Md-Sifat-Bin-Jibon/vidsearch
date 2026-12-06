@@ -1,5 +1,6 @@
 """Tests for the configurable merge window (issue #43)."""
 import numpy as np
+import pytest
 
 from vidsearch import cli
 from vidsearch.core import VidSearch
@@ -65,3 +66,30 @@ def test_cli_passes_window_to_search(monkeypatch):
     monkeypatch.setattr(cli.VidSearch, "load", classmethod(lambda cls, path: _FakeIndex()))
     cli.main(["search", "query", "--window", "7.5"])
     assert received["window"] == 7.5
+
+
+def test_merge_hits_rejects_negative_window():
+    from vidsearch.core import merge_hits
+
+    with pytest.raises(ValueError):
+        merge_hits([(0.9, {"video": "/v/a.mp4", "t": 1.0})], window=-1)
+
+
+def test_cli_rejects_negative_window():
+    with pytest.raises(SystemExit) as e:
+        cli.main(["search", "query", "--window", "-2"])
+    assert "--window" in str(e.value)
+
+
+def test_cli_allows_zero_window():
+    """--window 0 disables merging (except exact duplicates); must pass validation."""
+    class _FakeIndex:
+        def search(self, query, k, mode="auto", videos=None, window=3.0):
+            return [{"score": 0.9, "video": "/v/a.mp4", "t": 0.0, "time": "0:00", "source": "visual"}]
+
+    monkey = pytest.MonkeyPatch()
+    monkey.setattr(cli.VidSearch, "load", classmethod(lambda cls, path: _FakeIndex()))
+    try:
+        cli.main(["search", "query", "--window", "0"])
+    finally:
+        monkey.undo()

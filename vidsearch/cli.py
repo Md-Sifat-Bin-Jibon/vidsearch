@@ -107,6 +107,8 @@ def main(argv=None):
             raise SystemExit("Give either a text query or --image, not both.")
         if a.image and not os.path.isfile(a.image):
             raise SystemExit(f"File not found: {a.image}")
+        if a.window < 0:
+            raise SystemExit(f"--window must be >= 0 (hits merge within this many seconds), got {a.window:g}")
         if a.export:
             ensure_ffmpeg()
         vs = VidSearch.load(a.db)

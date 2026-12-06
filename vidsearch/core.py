@@ -25,6 +25,8 @@ def fmt_ts(sec: float) -> str:
 
 def merge_hits(hits, window: float = 3.0):
     """Collapse hits from the same video within `window` seconds; keep best score."""
+    if window < 0:
+        raise ValueError(f"window must be >= 0, got {window}")
     out = []
     for score, meta in sorted(hits, key=lambda h: -h[0]):
         if any(o["video"] == meta["video"] and abs(o["t"] - meta["t"]) <= window for _, o in out):
