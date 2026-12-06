@@ -83,10 +83,10 @@ def test_cli_search_html_text_image_and_json(monkeypatch, tmp_path, capsys):
     sample = [{"score": 0.75, "video": video, "t": 0.2, "time": "0:00", "source": "visual"}]
 
     class Stub:
-        def search(self, query, k, mode="auto", videos=None, window=3.0):
+        def search(self, query, k, mode="auto", videos=None, window=3.0, t_min=None, t_max=None):
             return sample
 
-        def search_image(self, path, k, videos=None, window=3.0):
+        def search_image(self, path, k, videos=None, window=3.0, t_min=None, t_max=None):
             return sample
 
     monkeypatch.setattr(cli.VidSearch, "load", classmethod(lambda cls, db: Stub()))

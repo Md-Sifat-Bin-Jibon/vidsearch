@@ -49,6 +49,20 @@ def _print_results(res, as_json: bool):
         )
 
 
+def _parse_time(value: str) -> float:
+    """Accept seconds ('90.5'), mm:ss ('1:30') or hh:mm:ss ('1:02:05')."""
+    parts = value.split(":")
+    if len(parts) > 3:
+        raise argparse.ArgumentTypeError(f"invalid time '{value}': use seconds, mm:ss or hh:mm:ss")
+    try:
+        nums = [float(p) for p in parts]
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid time '{value}': use seconds, mm:ss or hh:mm:ss") from None
+    h = nums[0] if len(nums) == 3 else 0.0
+    m = nums[-2] if len(nums) >= 2 else 0.0
+    return h * 3600 + m * 60 + nums[-1]
+
+
 def _export(res, out_dir):
     """Write a clip around each hit when --export is set (messages go to stderr so --json stays clean)."""
     if not out_dir:
@@ -144,6 +158,10 @@ def main(argv=None):
                    help="restrict results to matching videos, e.g. --video lecture1.mp4 or --video 'lecture*' (repeat)")
     s.add_argument("--window", type=float, default=3.0, metavar="SECONDS",
                    help="merge hits from the same video within SECONDS (default: 3)")
+    s.add_argument("--from", dest="t_from", type=_parse_time, metavar="TIME",
+                   help="only show hits at/after TIME, e.g. 90 or 1:30")
+    s.add_argument("--to", dest="t_to", type=_parse_time, metavar="TIME",
+                   help="only show hits at/before TIME, e.g. 300 or 5:00")
     s.add_argument("--export", metavar="DIR", help="cut a +/-3s clip around each hit into DIR (needs ffmpeg)")
 
     n = sub.add_parser("info", help="Show what an existing index contains")
@@ -181,7 +199,7 @@ def main(argv=None):
             ensure_ffmpeg()
         vs = VidSearch.load(a.db)
         if a.image:
-            res = vs.search_image(a.image, a.k, videos=a.videos, window=a.window)
+            res = vs.search_image(a.image, a.k, videos=a.videos, window=a.window, t_min=a.t_from, t_max=a.t_to)
             _print_results(res, a.json)
             _export(res, a.export)
             if a.html:
@@ -191,7 +209,7 @@ def main(argv=None):
             return
         queries = [a.query] if a.query else iter(lambda: input("query> ").strip(), "")
         for q in queries:
-            res = vs.search(q, a.k, mode=a.mode, videos=a.videos, window=a.window)
+            res = vs.search(q, a.k, mode=a.mode, videos=a.videos, window=a.window, t_min=a.t_from, t_max=a.t_to)
             _print_results(res, a.json)
             _export(res, a.export)
             if a.html:

@@ -23,6 +23,23 @@ def match_video(path: str, patterns: List[str]) -> bool:
     return any(fnmatch.fnmatch(base, p.lower()) or fnmatch.fnmatch(path, p) for p in patterns)
 
 
+def time_overlaps(meta: dict, t_min: Optional[float], t_max: Optional[float]) -> bool:
+    """True if a hit's time span overlaps [t_min, t_max]; None bounds are open.
+
+    Speech and on-screen text hits span [t, end]; visual frames are instants, so
+    their span is just [t, t].
+    """
+    if t_min is None and t_max is None:
+        return True
+    start = meta["t"]
+    end = meta.get("end", start)
+    if t_min is not None and end < t_min:
+        return False
+    if t_max is not None and start > t_max:
+        return False
+    return True
+
+
 def fmt_ts(sec: float) -> str:
     h, rem = divmod(int(sec), 3600)
     m, s = divmod(rem, 60)
@@ -171,10 +188,11 @@ class VidSearch:
         return out
 
     def search(self, query: str, k: int = 5, mode: str = "auto", videos: Optional[List[str]] = None,
-               window: float = 3.0) -> List[dict]:
+               window: float = 3.0, t_min: Optional[float] = None, t_max: Optional[float] = None) -> List[dict]:
         """mode: visual, speech, text (on-screen), hybrid, or auto (hybrid if any text index exists).
         videos: optional name/glob patterns; only hits from matching videos are returned.
-        window: hits from the same video within `window` seconds are merged (best score kept)."""
+        window: hits from the same video within `window` seconds are merged (best score kept).
+        t_min/t_max: optional seconds; only hits overlapping that time span are returned."""
         fetch = k * 20 if videos else k * 5
         if mode == "auto":
             mode = "hybrid" if len(self.transcript) or len(self.screen_text) else "visual"
@@ -189,6 +207,9 @@ class VidSearch:
         if videos:
             speech = [h for h in speech if match_video(h[1]["video"], videos)]
             screen = [h for h in screen if match_video(h[1]["video"], videos)]
+        if t_min is not None or t_max is not None:
+            speech = [h for h in speech if time_overlaps(h[1], t_min, t_max)]
+            screen = [h for h in screen if time_overlaps(h[1], t_min, t_max)]
         if mode == "speech":
             return self._format(speech, k, window)
         if mode == "text":
@@ -197,6 +218,8 @@ class VidSearch:
         visual = self.index.search(q, fetch)
         if videos:
             visual = [h for h in visual if match_video(h[1]["video"], videos)]
+        if t_min is not None or t_max is not None:
+            visual = [h for h in visual if time_overlaps(h[1], t_min, t_max)]
         if mode == "visual":
             return self._format(visual, k, window)
         # Hybrid: visual cosine scores are small (~0.0-0.2), so rescale them to at most 0.8.
@@ -206,7 +229,7 @@ class VidSearch:
         return self._format(scaled + speech + screen, k, window)
 
     def search_image(self, path: str, k: int = 5, videos: Optional[List[str]] = None,
-                     window: float = 3.0) -> List[dict]:
+                     window: float = 3.0, t_min: Optional[float] = None, t_max: Optional[float] = None) -> List[dict]:
         from PIL import Image, UnidentifiedImageError
         # wrap PIL's UnidentifiedImageError in SystemExit so that the CLI can catch it and print a nice message
         try:
@@ -218,6 +241,8 @@ class VidSearch:
         hits = self.index.search(q, k * 20 if videos else k * 5)
         if videos:
             hits = [h for h in hits if match_video(h[1]["video"], videos)]
+        if t_min is not None or t_max is not None:
+            hits = [h for h in hits if time_overlaps(h[1], t_min, t_max)]
         return self._format(hits, k, window)
 
 

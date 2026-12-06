@@ -65,7 +65,7 @@ def test_cli_routes_to_search_image(monkeypatch, tmp_path):
     called = {}
 
     class Stub:
-        def search_image(self, path, k, videos=None, window=3.0):
+        def search_image(self, path, k, videos=None, window=3.0, t_min=None, t_max=None):
             called.update(path=path, k=k, videos=videos)
             return [{"score": 1.0, "video": "/v.mp4", "t": 2.0, "time": "0:02"}]
 

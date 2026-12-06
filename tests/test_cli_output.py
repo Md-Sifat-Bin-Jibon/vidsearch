@@ -6,7 +6,7 @@ from vidsearch import cli
 
 
 class _FakeIndex:
-    def search(self, query, k, mode="auto", videos=None, window=3.0):
+    def search(self, query, k, mode="auto", videos=None, window=3.0, t_min=None, t_max=None):
         return [
             {"score": 0.9, "video": "/v/a.mp4", "t": 3.0, "time": "0:03", "source": "visual"},
             {"score": 0.5, "video": "/v/b.mp4", "t": 7.0, "time": "0:07", "source": "speech", "text": "নয় বিলিয়ন"},
