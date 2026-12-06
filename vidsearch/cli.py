@@ -40,6 +40,17 @@ def _print_results(res, as_json: bool):
         print(line)
 
 
+def _seconds(value: str) -> float:
+    """Parse a --window value: a number of seconds, 0 or more."""
+    try:
+        seconds = float(value)
+    except ValueError:
+        seconds = -1.0
+    if not 0 <= seconds < float("inf"):
+        raise argparse.ArgumentTypeError(f"expected a number of seconds, 0 or more, got '{value}'")
+    return seconds
+
+
 def _export(res, out_dir):
     """Write a clip around each hit when --export is set (messages go to stderr so --json stays clean)."""
     if not out_dir:
@@ -79,6 +90,8 @@ def main(argv=None):
     s.add_argument("--mode", default="auto", choices=["auto", "visual", "speech", "text", "hybrid"])
     s.add_argument("--video", dest="videos", action="append", metavar="NAME_OR_GLOB",
                    help="restrict results to matching videos, e.g. --video lecture1.mp4 or --video 'lecture*' (repeat)")
+    s.add_argument("--window", type=_seconds, default=3.0, metavar="SECONDS",
+                   help="merge hits from the same video within this many seconds (default: 3, 0 keeps them all)")
     s.add_argument("--export", metavar="DIR", help="cut a +/-3s clip around each hit into DIR (needs ffmpeg)")
 
     a = p.parse_args(argv)
@@ -109,7 +122,7 @@ def main(argv=None):
             ensure_ffmpeg()
         vs = VidSearch.load(a.db)
         if a.image:
-            res = vs.search_image(a.image, a.k, videos=a.videos)
+            res = vs.search_image(a.image, a.k, videos=a.videos, window=a.window)
             _print_results(res, a.json)
             _export(res, a.export)
             if a.html:
@@ -119,7 +132,7 @@ def main(argv=None):
             return
         queries = [a.query] if a.query else iter(lambda: input("query> ").strip(), "")
         for q in queries:
-            res = vs.search(q, a.k, mode=a.mode, videos=a.videos)
+            res = vs.search(q, a.k, mode=a.mode, videos=a.videos, window=a.window)
             _print_results(res, a.json)
             _export(res, a.export)
             if a.html:

@@ -103,9 +103,9 @@ class VidSearch:
         return self.add_video(path)
 
     # ---- search ----
-    def _format(self, hits, k: int) -> List[dict]:
+    def _format(self, hits, k: int, window: float = 3.0) -> List[dict]:
         out = []
-        for s, m in merge_hits(hits)[:k]:
+        for s, m in merge_hits(hits, window)[:k]:
             r = {"score": round(s, 4), "video": m["video"], "t": m["t"], "time": fmt_ts(m["t"])}
             r["source"] = m.get("source", "visual")
             if "text" in m:
@@ -113,9 +113,19 @@ class VidSearch:
             out.append(r)
         return out
 
-    def search(self, query: str, k: int = 5, mode: str = "auto", videos: Optional[List[str]] = None) -> List[dict]:
+    def search(
+        self,
+        query: str,
+        k: int = 5,
+        mode: str = "auto",
+        videos: Optional[List[str]] = None,
+        window: float = 3.0,
+    ) -> List[dict]:
         """mode: visual, speech, text (on-screen), hybrid, or auto (hybrid if any text index exists).
-        videos: optional name/glob patterns; only hits from matching videos are returned."""
+        videos: optional name/glob patterns; only hits from matching videos are returned.
+        window: hits from the same video within this many seconds are merged into the best one (0 keeps them all)."""
+        if window < 0:
+            raise ValueError("window must be 0 or more seconds.")
         fetch = k * 20 if videos else k * 5
         if mode == "auto":
             mode = "hybrid" if len(self.transcript) or len(self.screen_text) else "visual"
@@ -131,22 +141,27 @@ class VidSearch:
             speech = [h for h in speech if match_video(h[1]["video"], videos)]
             screen = [h for h in screen if match_video(h[1]["video"], videos)]
         if mode == "speech":
-            return self._format(speech, k)
+            return self._format(speech, k, window)
         if mode == "text":
-            return self._format(screen, k)
+            return self._format(screen, k, window)
         q = self.encoder.encode_text([query])[0]
         visual = self.index.search(q, fetch)
         if videos:
             visual = [h for h in visual if match_video(h[1]["video"], videos)]
         if mode == "visual":
-            return self._format(visual, k)
+            return self._format(visual, k, window)
         # Hybrid: visual cosine scores are small (~0.0-0.2), so rescale them to at most 0.8.
         # A full keyword match in speech/on-screen text (score 1.0) therefore outranks the best visual frame.
         top = max((s for s, _ in visual), default=0)
         scaled = [(0.8 * s / top if top > 0 else 0.0, m) for s, m in visual]
-        return self._format(scaled + speech + screen, k)
+        return self._format(scaled + speech + screen, k, window)
 
-    def search_image(self, path: str, k: int = 5, videos: Optional[List[str]] = None) -> List[dict]:
+    def search_image(
+        self, path: str, k: int = 5, videos: Optional[List[str]] = None, window: float = 3.0
+    ) -> List[dict]:
+        """Find the moments closest to an image file. `videos` and `window` work as in `search`."""
+        if window < 0:
+            raise ValueError("window must be 0 or more seconds.")
         from PIL import Image, UnidentifiedImageError
         # wrap PIL's UnidentifiedImageError in SystemExit so that the CLI can catch it and print a nice message
         try:
@@ -158,7 +173,7 @@ class VidSearch:
         hits = self.index.search(q, k * 20 if videos else k * 5)
         if videos:
             hits = [h for h in hits if match_video(h[1]["video"], videos)]
-        return self._format(hits, k)
+        return self._format(hits, k, window)
 
 
     # ---- persistence ----
