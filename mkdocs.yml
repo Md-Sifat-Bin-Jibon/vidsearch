@@ -8,6 +8,7 @@ nav:
   - Getting started: index.md
   - Command-line reference: cli.md
   - Python API: api.md
+  - FAQ: faq.md
 plugins:
   - search
   - mkdocstrings:
