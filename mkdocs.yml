@@ -1,0 +1,16 @@
+site_name: VidSearch
+theme: mkdocs
+repo_url: https://github.com/Md-Sifat-Bin-Jibon/vidsearch
+exclude_docs: |
+  demo.gif
+  requirements.txt
+nav:
+  - Getting started: index.md
+  - Command-line reference: cli.md
+  - Python API: api.md
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [.]
