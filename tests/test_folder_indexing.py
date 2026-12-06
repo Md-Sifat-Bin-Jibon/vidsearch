@@ -62,7 +62,7 @@ def test_add_path_reports_skipped_file_count(tmp_path, capsys):
     (tmp_path / "broken2.mkv").write_bytes(b"junk")
 
     assert _vs().add_path(str(tmp_path)) == 0
-    assert "2 file(s) could not be indexed and were skipped" in capsys.readouterr().err
+    assert "2 file(s) could not be fully indexed; everything else was saved" in capsys.readouterr().err
 
 
 def test_add_path_no_warning_when_all_files_are_fine(tmp_path, capsys):
@@ -77,3 +77,29 @@ def test_add_video_explicit_broken_file_still_raises(tmp_path):
     (tmp_path / "broken.mp4").write_bytes(b"junk")
     with pytest.raises(SystemExit):
         _vs().add_video(str(tmp_path / "broken.mp4"))
+
+
+class _MidFileFailureExtractor(_FakeExtractor):
+    """Yields two frames (enough for one full batch), then dies mid-decode."""
+
+    def frames(self, path):
+        yield 0.0, Image.new("RGB", (4, 4))
+        yield 1.0, Image.new("RGB", (4, 4))
+        raise SystemExit("corrupt frame data")
+
+
+def test_add_path_reports_partial_frames_kept(tmp_path, capsys):
+    """Frames in already-flushed batches stay in the index; the warning must say so
+    instead of claiming the whole file was skipped."""
+    (tmp_path / "torn.mp4").write_bytes(b"junk")
+
+    vs = _vs()
+    vs.batch_size = 2  # both frames flush before the failure
+    vs.extractor = _MidFileFailureExtractor()
+    total = vs.add_path(str(tmp_path))
+
+    assert total == 0  # add_video never returned, so its frames are not in the total
+    assert [m["t"] for m in vs.index.metas] == [0.0, 1.0]  # partial frames kept
+    err = capsys.readouterr().err
+    assert "interrupted after 2 frame(s)" in err and "torn.mp4" in err
+    assert "could not be fully indexed" in err

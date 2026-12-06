@@ -93,12 +93,28 @@ class VidSearch:
             print(f"indexed {n} frames from {path}")
         return n
 
+    @staticmethod
+    def _index_count(index) -> Optional[int]:
+        """Best-effort vector count for any backend; None when it cannot be determined."""
+        metas = getattr(index, "metas", None)
+        if metas is not None:
+            return len(metas)
+        collection = getattr(index, "_collection", None)  # chroma backend
+        if collection is not None:
+            try:
+                return collection.count()
+            except Exception:
+                return None
+        return None
+
     def add_path(self, path: str) -> int:
         """Index a video file or a folder of videos.
 
-        When indexing a folder, a file that cannot be opened or decoded is skipped
-        with a warning on stderr instead of aborting the whole run, so one broken
-        download can no longer discard the work already done on the other files.
+        When indexing a folder, a file that cannot be fully indexed is reported on
+        stderr instead of aborting the whole run, so one broken download can no
+        longer discard the work already done on the other files. Frames decoded
+        before the failure stay in the index (they are valid data); the warning
+        says exactly how many were kept when the backend can count them.
         """
         if os.path.isdir(path):
             total, failed = 0, []
@@ -106,13 +122,29 @@ class VidSearch:
                 for f in sorted(files):
                     if os.path.splitext(f)[1].lower() in VIDEO_EXT:
                         fp = os.path.join(root, f)
+                        before = self._index_count(getattr(self, "index", None))
                         try:
                             total += self.add_video(fp)
                         except (SystemExit, Exception) as e:
                             failed.append(fp)
-                            print(f"skipped {f}: {e}", file=sys.stderr)
+                            kept = None
+                            if before is not None:
+                                after = self._index_count(self.index)
+                                if after is not None:
+                                    kept = after - before
+                            if kept:
+                                print(
+                                    f"{f}: interrupted after {kept} frame(s) were indexed "
+                                    f"(kept in the index): {e}",
+                                    file=sys.stderr,
+                                )
+                            else:
+                                print(f"skipped {f}: {e}", file=sys.stderr)
             if failed:
-                print(f"{len(failed)} file(s) could not be indexed and were skipped", file=sys.stderr)
+                print(
+                    f"{len(failed)} file(s) could not be fully indexed; everything else was saved",
+                    file=sys.stderr,
+                )
             return total
         return self.add_video(path)
 
