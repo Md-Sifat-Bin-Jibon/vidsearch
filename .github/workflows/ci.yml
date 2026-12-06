@@ -3,10 +3,18 @@ on: [push, pull_request]
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.11"}
-      - run: pip install numpy pillow opencv-python-headless pytest ruff
+      - run: pip install numpy pillow opencv-python-headless faiss-cpu pytest pytest-cov ruff
       - run: ruff check .
-      - run: PYTHONPATH=. pytest -q tests/test_core.py
+      - run: PYTHONPATH=. pytest -q --cov=vidsearch --cov-report=term-missing --cov-report=xml
+      - name: Upload coverage to Codecov
+        if: ${{ env.CODECOV_TOKEN != '' }}
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage.xml

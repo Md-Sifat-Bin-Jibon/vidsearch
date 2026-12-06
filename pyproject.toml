@@ -17,7 +17,7 @@ faiss = ["faiss-cpu"]
 chroma = ["chromadb"]
 speech = ["faster-whisper"]
 ocr = ["easyocr"]
-dev = ["pytest", "ruff"]
+dev = ["pytest", "pytest-cov", "ruff"]
 app = ["gradio==6.32.0"]
 
 [project.scripts]

@@ -7,6 +7,7 @@
 <img src="https://img.shields.io/badge/python-3.9+-green">
 <img src="https://img.shields.io/badge/PRs-welcome-brightgreen">
 <a href="https://github.com/sponsors/Md-Sifat-Bin-Jibon"><img src="https://img.shields.io/badge/sponsor-%E2%9D%A4-ea4aaa?logo=githubsponsors"></a>
+<a href="https://codecov.io/gh/Md-Sifat-Bin-Jibon/vidsearch"><img src="https://codecov.io/gh/Md-Sifat-Bin-Jibon/vidsearch/branch/main/graph/badge.svg" alt="coverage"></a>
 </p>
 
 <p align="center">
