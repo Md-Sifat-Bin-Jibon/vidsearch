@@ -62,6 +62,8 @@ def main(argv=None):
     s.add_argument("-k", type=int, default=5)
     s.add_argument("--json", action="store_true")
     s.add_argument("--mode", default="auto", choices=["auto", "visual", "speech", "text", "hybrid"])
+    s.add_argument("--video", dest="videos", action="append", metavar="NAME_OR_GLOB",
+                   help="restrict results to matching videos, e.g. --video lecture1.mp4 or --video 'lecture*' (repeat)")
     s.add_argument("--export", metavar="DIR", help="cut a +/-3s clip around each hit into DIR (needs ffmpeg)")
 
     a = p.parse_args(argv)
@@ -91,13 +93,13 @@ def main(argv=None):
             ensure_ffmpeg()
         vs = VidSearch.load(a.db)
         if a.image:
-            res = vs.search_image(a.image, a.k)
+            res = vs.search_image(a.image, a.k, videos=a.videos)
             _print_results(res, a.json)
             _export(res, a.export)
             return
         queries = [a.query] if a.query else iter(lambda: input("query> ").strip(), "")
         for q in queries:
-            res = vs.search(q, a.k, mode=a.mode)
+            res = vs.search(q, a.k, mode=a.mode, videos=a.videos)
             _print_results(res, a.json)
             _export(res, a.export)
 

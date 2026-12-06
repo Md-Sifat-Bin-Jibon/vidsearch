@@ -1,6 +1,7 @@
+import fnmatch
 import json
 import os
-from typing import List
+from typing import List, Optional
 
 from . import encoders, extractors, indexes, transcribers  # noqa: F401  (registers plugins)
 from . import ocr as _ocr_plugins  # noqa: F401
@@ -8,6 +9,12 @@ from .registry import ENCODERS, EXTRACTORS, INDEXES, OCRS, TRANSCRIBERS, get
 from .transcript import TranscriptIndex
 
 VIDEO_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm"}
+
+
+def match_video(path: str, patterns: List[str]) -> bool:
+    """True if any pattern matches the video's basename (case-insensitive) or its full path (glob)."""
+    base = os.path.basename(path).lower()
+    return any(fnmatch.fnmatch(base, p.lower()) or fnmatch.fnmatch(path, p) for p in patterns)
 
 
 def fmt_ts(sec: float) -> str:
@@ -105,8 +112,10 @@ class VidSearch:
             out.append(r)
         return out
 
-    def search(self, query: str, k: int = 5, mode: str = "auto") -> List[dict]:
-        """mode: visual, speech, text (on-screen), hybrid, or auto (hybrid if any text index exists)."""
+    def search(self, query: str, k: int = 5, mode: str = "auto", videos: Optional[List[str]] = None) -> List[dict]:
+        """mode: visual, speech, text (on-screen), hybrid, or auto (hybrid if any text index exists).
+        videos: optional name/glob patterns; only hits from matching videos are returned."""
+        fetch = k * 20 if videos else k * 5
         if mode == "auto":
             mode = "hybrid" if len(self.transcript) or len(self.screen_text) else "visual"
         if mode not in ("visual", "speech", "text", "hybrid"):
@@ -115,14 +124,19 @@ class VidSearch:
             raise SystemExit("This index has no transcript. Re-index with: vidsearch index <path> --transcribe")
         if mode == "text" and not len(self.screen_text):
             raise SystemExit("This index has no on-screen text. Re-index with: vidsearch index <path> --ocr")
-        speech = self.transcript.search(query, k * 5) if mode in ("speech", "hybrid") else []
-        screen = self.screen_text.search(query, k * 5) if mode in ("text", "hybrid") else []
+        speech = self.transcript.search(query, fetch) if mode in ("speech", "hybrid") else []
+        screen = self.screen_text.search(query, fetch) if mode in ("text", "hybrid") else []
+        if videos:
+            speech = [h for h in speech if match_video(h[1]["video"], videos)]
+            screen = [h for h in screen if match_video(h[1]["video"], videos)]
         if mode == "speech":
             return self._format(speech, k)
         if mode == "text":
             return self._format(screen, k)
         q = self.encoder.encode_text([query])[0]
-        visual = self.index.search(q, k * 5)
+        visual = self.index.search(q, fetch)
+        if videos:
+            visual = [h for h in visual if match_video(h[1]["video"], videos)]
         if mode == "visual":
             return self._format(visual, k)
         # Hybrid: visual cosine scores are small (~0.0-0.2), so rescale them to at most 0.8.
@@ -131,7 +145,7 @@ class VidSearch:
         scaled = [(0.8 * s / top if top > 0 else 0.0, m) for s, m in visual]
         return self._format(scaled + speech + screen, k)
 
-    def search_image(self, path: str, k: int = 5) -> List[dict]:
+    def search_image(self, path: str, k: int = 5, videos: Optional[List[str]] = None) -> List[dict]:
         from PIL import Image, UnidentifiedImageError
         # wrap PIL's UnidentifiedImageError in SystemExit so that the CLI can catch it and print a nice message
         try:
@@ -140,7 +154,10 @@ class VidSearch:
             raise SystemExit(f"Failed to identify image file: {path}")
         
         q = self.encoder.encode_images([img])[0]
-        return self._format(self.index.search(q, k * 5), k)
+        hits = self.index.search(q, k * 20 if videos else k * 5)
+        if videos:
+            hits = [h for h in hits if match_video(h[1]["video"], videos)]
+        return self._format(hits, k)
 
 
     # ---- persistence ----
