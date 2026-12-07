@@ -6,6 +6,8 @@ from collections import Counter, deque
 from queue import Empty
 from typing import List, Optional
 
+import numpy as np
+
 try:
     from tqdm import tqdm
 except ImportError:  # the progress bar is optional; indexing still works without it
@@ -50,6 +52,14 @@ def fmt_ts(sec: float) -> str:
     h, rem = divmod(int(sec), 3600)
     m, s = divmod(rem, 60)
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def _cosine(a, b) -> float:
+    """Cosine similarity of two vectors; 0.0 when either is all zeros."""
+    na, nb = np.linalg.norm(a), np.linalg.norm(b)
+    if na == 0 or nb == 0:
+        return 0.0
+    return float(np.dot(a, b) / (na * nb))
 
 
 def merge_hits(hits, window: float = 3.0, top_per_video: Optional[int] = None):
@@ -112,7 +122,10 @@ class VidSearch:
         ocr=None,
         ocr_kw=None,
         ocr_every: float = 2.0,
+        dedup: float = 0.0,
     ):
+        if not 0 <= dedup < 1:
+            raise ValueError(f"dedup must be 0 (disabled) or in [0, 1), got {dedup}")
         self.encoder_name, self.index_name = encoder, index
         self.extractor_name, self.fps = extractor, fps
         self.encoder_kw = encoder_kw or {}
@@ -124,6 +137,7 @@ class VidSearch:
         self.transcript = TranscriptIndex()
         self.ocr = get(OCRS, ocr, **(ocr_kw or {})) if ocr else None
         self.ocr_every = ocr_every
+        self.dedup = dedup
         self.screen_text = TranscriptIndex(source="screen", file="screen_text.json")
         # path -> {"size", "mtime"} of every video fully indexed so far (issue #20)
         self.videos = {}
@@ -132,6 +146,8 @@ class VidSearch:
     def add_video(self, path: str, verbose=True) -> int:
         buf, metas, n = [], [], 0
         ocr_state: dict = {}
+        last_vec = None
+        skipped = 0
         frames = self.extractor.frames(path)
         if verbose and tqdm is not None:
             # disable=None hides the bar when stderr is not a TTY (pipes, CI, --json)
@@ -141,15 +157,18 @@ class VidSearch:
             buf.append(img)
             metas.append({"video": os.path.abspath(path), "t": t})
             if len(buf) >= self.batch_size:
-                self.index.add(self.encoder.encode_images(buf), metas)
-                n += len(buf)
+                kept, last_vec, sk = self._add_batch(buf, metas, last_vec)
+                n, skipped = n + kept, skipped + sk
                 buf, metas = [], []
         if buf:
-            self.index.add(self.encoder.encode_images(buf), metas)
-            n += len(buf)
+            kept, last_vec, sk = self._add_batch(buf, metas, last_vec)
+            n, skipped = n + kept, skipped + sk
         self._finish_video(path, verbose)
         if verbose:
-            print(f"indexed {n} frames from {path}")
+            if skipped:
+                print(f"indexed {n} frames from {path} (skipped {skipped} near-duplicate(s))")
+            else:
+                print(f"indexed {n} frames from {path}")
         return n
 
     def _read_screen_text(self, video: str, t: float, img, state: dict) -> None:
@@ -196,6 +215,30 @@ class VidSearch:
             return False
         rec = self.videos.get(os.path.abspath(path))
         return bool(rec) and rec.get("size") == st.st_size and rec.get("mtime") == st.st_mtime
+
+    def _add_batch(self, buf, metas, last_vec):
+        """Encode one batch and add it to the index, dropping near-duplicate frames.
+
+        With `dedup > 0`, a frame whose embedding cosine similarity to the previous kept
+        frame exceeds the threshold is dropped before it reaches the index, so static
+        scenes (slides, talking heads) stop inflating the index. The comparison carries
+        across batch boundaries. Returns (kept_count, last kept embedding, skipped_count).
+        """
+        vecs = self.encoder.encode_images(buf)
+        if not self.dedup > 0:
+            self.index.add(vecs, metas)
+            return len(buf), None, 0
+        kept_vecs, kept_metas, skipped = [], [], 0
+        for v, m in zip(vecs, metas):
+            if last_vec is not None and _cosine(v, last_vec) > self.dedup:
+                skipped += 1
+                continue
+            kept_vecs.append(v)
+            kept_metas.append(m)
+            last_vec = v
+        if kept_vecs:
+            self.index.add(kept_vecs, kept_metas)
+        return len(kept_vecs), last_vec, skipped
 
     @staticmethod
     def _index_count(index) -> Optional[int]:
@@ -336,6 +379,8 @@ class VidSearch:
         finished = set()
         errors: dict = {}        # path -> why it failed (decode, OCR, encode or speech)
         encoded_count: dict = {}  # path -> frames encoded so far
+        skipped_count: dict = {}  # path -> near-duplicate frames dropped by --dedup
+        last_vec_by_video: dict = {}  # path -> last kept embedding, so dedup carries across batches
         failed = []
         ocr_state: dict = {}     # for videos[head] only
 
@@ -366,14 +411,16 @@ class VidSearch:
                             self._read_screen_text(current, t, img, ocr_state)
                             frames.append(img)
                             metas.append({"video": current, "t": t})
-                        self.index.add(self.encoder.encode_images(frames), metas)
+                        kept, last_vec, sk = self._add_batch(frames, metas, last_vec_by_video.get(current))
+                        last_vec_by_video[current] = last_vec
+                        skipped_count[current] = skipped_count.get(current, 0) + sk
                     except (SystemExit, Exception) as e:
                         errors[current] = e
                         finished.add(current)  # drop its remaining batches
                         buffers.pop(current, None)
                         break
-                    encoded_count[current] = encoded_count.get(current, 0) + len(metas)
-                    total += len(metas)
+                    encoded_count[current] = encoded_count.get(current, 0) + kept
+                    total += kept
                     buf = buffers.get(current)
                 if current in finished and not buffers.get(current):
                     if current not in errors:
@@ -394,7 +441,10 @@ class VidSearch:
                             print(f"skipped {os.path.basename(current)}: {e}", file=sys.stderr)
                         failed.append(current)
                     else:
-                        print(f"indexed {encoded_count.get(current, 0)} frames from {current}")
+                        n_enc = encoded_count.get(current, 0)
+                        n_sk = skipped_count.get(current, 0)
+                        print(f"indexed {n_enc} frames from {current}"
+                              + (f" (skipped {n_sk} near-duplicate(s))" if n_sk else ""))
                         if save_to is not None:
                             self.save(save_to)
                     head += 1
@@ -613,6 +663,7 @@ class VidSearch:
         obj.encoder = get(ENCODERS, obj.encoder_name, **obj.encoder_kw) if load_encoder else None
         obj.batch_size = 32
         obj.ocr_every = 2.0
+        obj.dedup = 0.0  # indexing-time setting, not stored in config.json
         obj.transcriber = None
         obj.ocr = None
         return obj

@@ -41,6 +41,7 @@ def _vs() -> VidSearch:
     vs.transcript = TranscriptIndex()
     vs.ocr = None
     vs.ocr_every = 2.0
+    vs.dedup = 0.0
     vs.screen_text = TranscriptIndex(source="screen", file="screen_text.json")
     vs.videos = {}
     return vs
