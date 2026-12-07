@@ -2,15 +2,60 @@
 import json
 import os
 import re
+import unicodedata
 from typing import List, Tuple
 
 # Splits on whitespace and punctuation, keeping letters of any script (incl. Bangla combining marks).
 _SPLIT = re.compile(r"[\s.,!?;:\"'()\[\]{}<>/\\|`~@#$%^&*+=_\-…।]+")
-STOPWORDS = {"a", "an", "the", "is", "are", "was", "were", "of", "to", "in", "on", "and", "or", "it", "this", "that"}
+STOPWORDS = {
+    "a", "an", "the", "is", "are", "was", "were", "of", "to", "in", "on", "and", "or", "it", "this", "that",
+    "থেকে",  # Bangla postposition ("from"), stems to junk otherwise
+}
+
+# Common, unambiguous Bangla inflectional endings, applied longest first. Only
+# words containing Bangla characters are stemmed; English tokens pass through.
+# Light stemming intentionally over-stems slightly (আমার -> আমা); that is safe
+# here because the query and the segments always go through the same pipeline,
+# so both sides of a comparison are normalized identically.
+_BANGLA_SUFFIXES = tuple(sorted(
+    (
+        "গুলিতে", "গুলোতে", "গুলিকে", "গুলোকে",  # plural + locative/dative
+        "গুলোর", "গুলির", "গুলো", "গুলি",        # plural (+ genitive)
+        "দেরকে", "দের", "েরা", "রা",             # plural
+        "থেকে", "েকে", "েতে", "কে", "তে",         # postpositions / case endings
+        "েটি", "েটা", "টি", "টা",                 # singular classifiers
+        "ের", "য়ে", "ে", "য়", "র",               # genitive, locative vowel, y-insertion
+    ),
+    key=len,
+    reverse=True,
+))
+_MIN_STEM = 2  # never strip a word below this many characters
+_BANGLA_RE = re.compile(r"[\u0980-\u09FF]")
+
+
+def _bangla_stem(word: str) -> str:
+    """Strip up to two stacked inflectional endings (ছেলেদের -> ছেলে -> ছেল)."""
+    for _ in range(2):
+        for suf in _BANGLA_SUFFIXES:
+            if word.endswith(suf) and len(word) - len(suf) >= _MIN_STEM:
+                word = word[: len(word) - len(suf)]
+                break
+        else:
+            break
+    return word
+
+
+def _normalize(token: str) -> str:
+    """NFC, drop invisible joiners, and light-stem Bangla words so word forms match."""
+    token = unicodedata.normalize("NFC", token)
+    token = token.replace("\u200c", "").replace("\u200d", "")  # ZWNJ/ZWJ create phantom variants
+    if _BANGLA_RE.search(token):
+        token = _bangla_stem(token)
+    return token
 
 
 def tokenize(text: str) -> List[str]:
-    return [t for t in _SPLIT.split(text.lower()) if t and t not in STOPWORDS]
+    return [_normalize(t) for t in _SPLIT.split(text.lower()) if t and t not in STOPWORDS]
 
 
 class TranscriptIndex:
