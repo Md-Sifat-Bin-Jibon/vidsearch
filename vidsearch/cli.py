@@ -140,6 +140,8 @@ def main(argv=None):
     i.add_argument("--model", help="open_clip model name, e.g. ViT-SO400M-14-SigLIP-384 (more accurate, bigger)")
     i.add_argument("--pretrained", help="open_clip pretrained tag, e.g. webli")
     i.add_argument("--extractor", default="fixed_fps", help="fixed_fps | pyav | keyframes")
+    i.add_argument("--workers", type=int, default=1, metavar="N",
+                   help="decode several videos in parallel (default: 1 = serial)")
     i.add_argument("--fps", type=float, default=1.0)
     i.add_argument("--transcribe", action="store_true", help="also index speech with Whisper (needs vidsearch[speech])")
     i.add_argument("--whisper-model", default="base", help="tiny | base | small | medium | large-v3")
@@ -173,6 +175,8 @@ def main(argv=None):
     if a.cmd == "index":
         kw = {k: v for k, v in {"model": a.model, "pretrained": a.pretrained, "device": a.device}.items() if v}
         tkw = {k: v for k, v in {"model": a.whisper_model, "language": a.language}.items() if v}
+        if a.workers < 1:
+            raise SystemExit(f"--workers must be >= 1, got {a.workers}")
         vs = VidSearch(
             encoder=a.encoder,
             index=a.index,
@@ -185,7 +189,7 @@ def main(argv=None):
             ocr_kw={"languages": a.ocr_langs.split(",")},
             ocr_every=a.ocr_every,
         )
-        vs.add_path(a.path)
+        vs.add_path(a.path, workers=a.workers)
         vs.save(a.out)
         print(f"saved index to {a.out}")
     elif a.cmd == "info":

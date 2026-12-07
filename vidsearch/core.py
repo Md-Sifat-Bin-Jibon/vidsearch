@@ -2,7 +2,8 @@ import fnmatch
 import json
 import os
 import sys
-from collections import Counter
+from collections import Counter, deque
+from queue import Empty
 from typing import List, Optional
 
 try:
@@ -57,6 +58,33 @@ def merge_hits(hits, window: float = 3.0):
             continue
         out.append((score, meta))
     return out
+
+
+def _decode_video(path: str, extractor_name: str, fps: float, batch_size: int, queue):
+    """Worker for --workers N: decode one video and push (path, batch, error) tuples.
+
+    Runs in a child process, so it only touches first-party extractor plugins and
+    no encoder/OCR state - the main process stays the sole owner of the heavy
+    models. Batches are lists of (t, PIL frame); batch=None means end-of-video,
+    error set means the video failed. BaseException is caught so a sentinel is
+    always delivered and the main loop cannot deadlock on a dead worker.
+    """
+    try:
+        extractor = get(EXTRACTORS, extractor_name, fps=fps)
+        batch = []
+        for t, img in extractor.frames(path):
+            batch.append((t, img))
+            if len(batch) >= batch_size:
+                queue.put((path, batch, None))
+                batch = []
+        if batch:
+            queue.put((path, batch, None))
+        queue.put((path, None, None))  # end-of-video sentinel
+    except BaseException as e:  # noqa: BLE001 - the sentinel must always go out
+        try:
+            queue.put((path, None, e))
+        except Exception:
+            pass  # dying interpreter; the main loop's liveness check handles it
 
 
 class VidSearch:
@@ -175,7 +203,7 @@ class VidSearch:
         after = sum(1 for s in self.screen_text.segments if s["video"] == video)
         return {"words": words_removed, "segments": before - after}
 
-    def add_path(self, path: str) -> int:
+    def add_path(self, path: str, workers: int = 1) -> int:
         """Index a video file or a folder of videos.
 
         When indexing a folder, a file that cannot be fully indexed is reported on
@@ -183,31 +211,39 @@ class VidSearch:
         longer discard the work already done on the other files. Frames decoded
         before the failure stay in the index (they are valid data); the warning
         says exactly how many were kept when the backend can count them.
+
+        With `workers >= 2`, frames are decoded for several videos in parallel
+        (worker processes) while the encoder runs in this process; batches are
+        encoded in folder order, so the saved index is identical to the serial run.
         """
         if os.path.isdir(path):
-            total, failed = 0, []
+            videos = []
             for root, _, files in os.walk(path):
                 for f in sorted(files):
                     if os.path.splitext(f)[1].lower() in VIDEO_EXT:
-                        fp = os.path.join(root, f)
-                        before = self._index_count(getattr(self, "index", None))
-                        try:
-                            total += self.add_video(fp)
-                        except (SystemExit, Exception) as e:
-                            failed.append(fp)
-                            kept = None
-                            if before is not None:
-                                after = self._index_count(self.index)
-                                if after is not None:
-                                    kept = after - before
-                            if kept:
-                                print(
-                                    f"{f}: interrupted after {kept} frame(s) were indexed "
-                                    f"(kept in the index): {e}",
-                                    file=sys.stderr,
-                                )
-                            else:
-                                print(f"skipped {f}: {e}", file=sys.stderr)
+                        videos.append(os.path.abspath(os.path.join(root, f)))
+            if workers > 1 and len(videos) > 1:
+                return self._add_videos_parallel(videos, workers)
+            total, failed = 0, []
+            for fp in videos:
+                before = self._index_count(getattr(self, "index", None))
+                try:
+                    total += self.add_video(fp)
+                except (SystemExit, Exception) as e:
+                    failed.append(fp)
+                    kept = None
+                    if before is not None:
+                        after = self._index_count(self.index)
+                        if after is not None:
+                            kept = after - before
+                    if kept:
+                        print(
+                            f"{os.path.basename(fp)}: interrupted after {kept} frame(s) were indexed "
+                            f"(kept in the index): {e}",
+                            file=sys.stderr,
+                        )
+                    else:
+                        print(f"skipped {os.path.basename(fp)}: {e}", file=sys.stderr)
             if failed:
                 print(
                     f"{len(failed)} file(s) could not be fully indexed; everything else was saved",
@@ -215,6 +251,123 @@ class VidSearch:
                 )
             return total
         return self.add_video(path)
+
+    def _add_videos_parallel(self, videos: List[str], workers: int) -> int:
+        """Decode several videos in worker processes; encode here, in folder order.
+
+        Batches arrive over a multiprocessing queue and are encoded strictly in
+        submission order, so the saved index is identical to the serial run.
+        Batches decoded ahead of their turn wait in memory; the queue's maxsize
+        bounds how far decoding may run ahead of encoding. A video whose decoder
+        fails is reported on stderr with the same wording as the serial path, and
+        the frames already encoded for it stay in the index.
+        """
+        import multiprocessing as mp
+
+        workers = max(2, min(workers, len(videos)))
+        ctx = mp.get_context("spawn")  # uniform on every OS, and safe around torch/cv2 threads
+        queue = ctx.Queue(maxsize=4 * self.batch_size)
+        total = 0
+        next_idx = 0
+        head = 0                 # videos[head] is the video being encoded
+        buffers: dict = {}       # path -> pending batches (deque), in arrival order
+        decoding: dict = {}      # path -> worker process
+        finished = set()
+        errors: dict = {}        # path -> decode exception
+        encoded_count: dict = {}  # path -> frames encoded so far
+        failed = []
+
+        def start_next():
+            nonlocal next_idx
+            while next_idx < len(videos) and len(decoding) < workers:
+                v = videos[next_idx]
+                p = ctx.Process(
+                    target=_decode_video,
+                    args=(v, self.extractor_name, self.fps, self.batch_size, queue),
+                    daemon=True,
+                )
+                p.start()
+                decoding[v] = p
+                next_idx += 1
+
+        start_next()
+        try:
+            while head < len(videos):
+                current = videos[head]
+                # Encode whatever the head video already has, keeping folder order.
+                buf = buffers.get(current)
+                while buf:
+                    batch = buf.popleft()
+                    frames, metas = [], []
+                    for t, img in batch:
+                        frames.append(img)
+                        metas.append({"video": current, "t": t})
+                    try:
+                        self.index.add(self.encoder.encode_images(frames), metas)
+                    except (SystemExit, Exception) as e:
+                        errors[current] = e
+                        finished.add(current)  # drop its remaining batches
+                        buffers.pop(current, None)
+                        break
+                    encoded_count[current] = encoded_count.get(current, 0) + len(metas)
+                    total += len(metas)
+                    buf = buffers.get(current)
+                if current in finished and not buffers.get(current):
+                    if current in errors:
+                        e = errors[current]
+                        kept = encoded_count.get(current, 0)
+                        if kept:
+                            print(
+                                f"{os.path.basename(current)}: interrupted after {kept} frame(s) were "
+                                f"indexed (kept in the index): {e}",
+                                file=sys.stderr,
+                            )
+                        else:
+                            print(f"skipped {os.path.basename(current)}: {e}", file=sys.stderr)
+                        failed.append(current)
+                    else:
+                        print(f"indexed {encoded_count.get(current, 0)} frames from {current}")
+                    head += 1
+                    start_next()
+                    continue
+                # Nothing encodable for the head yet: wait for queue traffic.
+                try:
+                    path, batch, err = queue.get(timeout=60)
+                except Empty:
+                    # A worker can only die silently if it is killed outright; turn
+                    # such videos into failures so the run still finishes.
+                    for v, p in list(decoding.items()):
+                        if not p.is_alive():
+                            errors[v] = RuntimeError(f"decoder worker exited with code {p.exitcode}")
+                            finished.add(v)
+                            p.join()
+                            decoding.pop(v, None)
+                    continue
+                if err is not None:
+                    errors[path] = err
+                    finished.add(path)
+                    p = decoding.pop(path, None)
+                    if p is not None:
+                        p.join()
+                elif batch is None:
+                    finished.add(path)  # end-of-video sentinel
+                    p = decoding.pop(path, None)
+                    if p is not None:
+                        p.join()
+                else:
+                    buffers.setdefault(path, deque()).append(batch)
+        finally:
+            for p in list(decoding.values()):
+                p.terminate()
+                p.join()
+            queue.close()
+            queue.join_thread()
+        if failed:
+            print(
+                f"{len(failed)} file(s) could not be fully indexed; everything else was saved",
+                file=sys.stderr,
+            )
+        return total
 
     # ---- search ----
     def _format(self, hits, k: int, window: float = 3.0) -> List[dict]:
