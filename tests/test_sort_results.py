@@ -67,7 +67,8 @@ def test_cli_passes_sort_to_search(monkeypatch):
     received = {}
 
     class _FakeIndex:
-        def search(self, query, k, mode="auto", videos=None, window=3.0, t_min=None, t_max=None, sort="score"):
+        def search(self, query, k, mode="auto", videos=None, window=3.0, t_min=None, t_max=None,
+                   sort="score", scoring="keyword"):
             received["sort"] = sort
             return [{"score": 0.9, "video": "/v/a.mp4", "t": 0.0, "time": "0:00", "source": "visual"}]
 
@@ -80,7 +81,8 @@ def test_cli_default_sort_is_score(monkeypatch):
     received = {}
 
     class _FakeIndex:
-        def search(self, query, k, mode="auto", videos=None, window=3.0, t_min=None, t_max=None, sort="score"):
+        def search(self, query, k, mode="auto", videos=None, window=3.0, t_min=None, t_max=None,
+                   sort="score", scoring="keyword"):
             received["sort"] = sort
             return [{"score": 0.9, "video": "/v/a.mp4", "t": 0.0, "time": "0:00", "source": "visual"}]
 

@@ -125,7 +125,8 @@ def test_cli_rejects_from_after_to():
 
 
 class _FakeIndex:
-    def search(self, query, k, mode="auto", videos=None, window=3.0, t_min=None, t_max=None, sort="score"):
+    def search(self, query, k, mode="auto", videos=None, window=3.0, t_min=None, t_max=None,
+               sort="score", scoring="keyword"):
         return []
 
 
