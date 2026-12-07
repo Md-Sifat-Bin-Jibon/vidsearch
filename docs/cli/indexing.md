@@ -20,6 +20,7 @@ vidsearch index PATH [-o OUTPUT] [--fps FPS] [--index numpy|faiss|chroma|lancedb
 ## Index backends
 
 - The default index is `numpy`, which memory-maps its vectors file on load so a large index does not have to fit in RAM; install the `faiss`, `chroma` or `lancedb` extra for those alternative backends.
+- Use `--fp16-index` to store vectors as float16 on disk — it roughly halves the vectors file size with search quality essentially unchanged (scores stay within float16 rounding). Applies to the `numpy` and `faiss` backends; vectors are cast back to float32 when the index is loaded.
 - Saved indexes record a `format_version` in `config.json`. Loading an index written by a newer vidsearch fails with a clear message telling you to upgrade; older indexes keep loading unchanged.
 
 ## Reusing an existing index

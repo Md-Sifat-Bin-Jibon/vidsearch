@@ -14,7 +14,9 @@ _BATCH_SIZE = 4096
 class ChromaIndex(Index):
     """ChromaDB vector index backend using cosine similarity. Install: pip install "vidsearch[chroma]"."""
 
-    def __init__(self, collection_name: str = "vidsearch", path: Optional[str] = None):
+    def __init__(self, collection_name: str = "vidsearch", path: Optional[str] = None, fp16: bool = False):
+        # `fp16` is accepted for backend API parity with numpy/faiss but ignored:
+        # chromadb manages its own on-disk embedding format.
         try:
             import chromadb
         except ImportError as e:
