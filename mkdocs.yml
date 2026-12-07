@@ -10,6 +10,7 @@ nav:
   - Command-line reference: cli.md
   - Python API: api.md
   - Cookbook: cookbook.md
+  - Benchmarks: benchmarks.md
   - FAQ: faq.md
 plugins:
   - search

@@ -72,8 +72,10 @@ def run(sizes: Sequence[int], indexes: Sequence[str], dim: int, n_queries: int, 
     for n in sizes:
         vectors = random_unit_vectors(n, dim, rng)
         for name in available:
-            print(f"{name}: {n:,} vectors ...", file=sys.stderr, flush=True)
-            rows.append({"index": name, "size": n, **bench_index(name, vectors, queries, k)})
+            print(f"{name}: {n:,} vectors ...", end=" ", file=sys.stderr, flush=True)
+            row = {"index": name, "size": n, **bench_index(name, vectors, queries, k)}
+            print(f"median {row['median'] * 1000:.2f} ms", file=sys.stderr, flush=True)
+            rows.append(row)
         del vectors
     return rows
 
