@@ -243,25 +243,43 @@ class VidSearch:
 
         With `load_encoder=False` the image/text encoder is not instantiated, which
         avoids downloading the model for metadata-only commands like `vidsearch info`.
+        A broken or partial index folder surfaces as one clear one-liner instead of a
+        raw KeyError/JSON traceback.
         """
         if not os.path.exists(os.path.join(path, "config.json")):
             raise SystemExit(f"No index found at '{path}'. Run: vidsearch index <video-or-folder> first.")
-        with open(os.path.join(path, "config.json")) as f:
-            cfg = json.load(f)
         obj = cls.__new__(cls)
-        obj.encoder_name, obj.index_name = cfg["encoder"], cfg["index"]
-        obj.encoder_kw = cfg.get("encoder_kw", {})
-        obj.encoder = get(ENCODERS, cfg["encoder"], **obj.encoder_kw) if load_encoder else None
-        obj.index = INDEXES[cfg["index"]].load(path)
-        # Older indexes have no "extractor"/"fps" in config.json: fall back to
-        # the defaults they were built with.
-        obj.extractor_name = cfg.get("extractor",  "fixed_fps")
-        obj.fps = cfg.get("fps",1.0)
-        obj.extractor = get( EXTRACTORS, obj.extractor_name,  fps=obj.fps)
+        try:
+            with open(os.path.join(path, "config.json")) as f:
+                cfg = json.load(f)
+            if not isinstance(cfg, dict):
+                raise TypeError(f"config.json must hold a JSON object, got {type(cfg).__name__}")
+            obj.encoder_name, obj.index_name = cfg["encoder"], cfg["index"]
+            obj.encoder_kw = cfg.get("encoder_kw", {})
+            if not isinstance(obj.encoder_kw, dict):
+                raise TypeError(f"encoder_kw must be a JSON object, got {type(obj.encoder_kw).__name__}")
+            if obj.index_name not in INDEXES:
+                raise KeyError(f"unknown index backend '{obj.index_name}' (available: {sorted(INDEXES)})")
+            if obj.encoder_name not in ENCODERS:
+                raise KeyError(f"unknown encoder '{obj.encoder_name}' (available: {sorted(ENCODERS)})")
+            # Older indexes have no "extractor"/"fps" in config.json: fall back to
+            # the defaults they were built with.
+            obj.extractor_name = cfg.get("extractor", "fixed_fps")
+            obj.fps = cfg.get("fps", 1.0)
+            if obj.extractor_name not in EXTRACTORS:
+                raise KeyError(f"unknown extractor '{obj.extractor_name}' (available: {sorted(EXTRACTORS)})")
+            obj.index = INDEXES[obj.index_name].load(path)
+            obj.transcript = TranscriptIndex.load(path)
+            obj.screen_text = TranscriptIndex.load(path, source="screen", file="screen_text.json")
+        except (KeyError, TypeError, ValueError, OSError, EOFError) as e:
+            reason = str(e) or e.__class__.__name__
+            raise SystemExit(f"Index at '{path}' is corrupted or incomplete: {reason}") from None
+        # Encoder/extractor instantiation stays outside the guard above: their own
+        # errors (e.g. a failed model download) are not "corrupted index" problems.
+        obj.extractor = get(EXTRACTORS, obj.extractor_name, fps=obj.fps)
+        obj.encoder = get(ENCODERS, obj.encoder_name, **obj.encoder_kw) if load_encoder else None
         obj.batch_size = 32
         obj.ocr_every = 2.0
         obj.transcriber = None
-        obj.transcript = TranscriptIndex.load(path)
         obj.ocr = None
-        obj.screen_text = TranscriptIndex.load(path, source="screen", file="screen_text.json")
         return obj
