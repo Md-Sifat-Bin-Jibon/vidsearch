@@ -46,6 +46,7 @@ def test_mpv_preferred_when_all_installed(monkeypatch, no_popen):
 
 
 def test_no_player_falls_back_to_xdg_open(monkeypatch, no_popen):
+    monkeypatch.setattr(player_mod.sys, "platform", "linux")  # pin: real runners are darwin/win32
     monkeypatch.setattr(player_mod.shutil, "which", lambda name: None)
     assert open_hit("/v/a.mp4", 3.0) == "your default video player"
     assert no_popen[0][0] == ["xdg-open", "/v/a.mp4"]
@@ -85,6 +86,7 @@ def test_os_open_failure_is_one_liner(monkeypatch, no_popen):
         raise OSError("no xdg-open")
 
     monkeypatch.setattr(player_mod.subprocess, "Popen", boom)
+    monkeypatch.setattr(player_mod.sys, "platform", "linux")  # pin the xdg-open fallback path
     monkeypatch.setattr(player_mod.shutil, "which", lambda name: None)
     with pytest.raises(SystemExit) as e:
         open_hit("/v/a.mp4", 3.0)
@@ -92,7 +94,8 @@ def test_os_open_failure_is_one_liner(monkeypatch, no_popen):
 
 
 class _FakeIndex:
-    def search(self, query, k, mode="auto", videos=None, window=3.0, t_min=None, t_max=None):
+    def search(self, query, k, mode="auto", videos=None, window=3.0, t_min=None, t_max=None,
+                   sort="score", top_per_video=None):
         return [
             {"score": 0.9, "video": "/v/a.mp4", "t": 3.0, "time": "0:03", "source": "visual"},
             {"score": 0.5, "video": "/v/b.mp4", "t": 7.0, "time": "0:07", "source": "speech", "text": "hi"},
@@ -109,7 +112,8 @@ def test_cli_open_flag_opens_top_hit(monkeypatch):
 
 def test_cli_open_flag_silent_without_hits(monkeypatch):
     class EmptyIndex(_FakeIndex):
-        def search(self, query, k, mode="auto", videos=None, window=3.0, t_min=None, t_max=None):
+        def search(self, query, k, mode="auto", videos=None, window=3.0, t_min=None, t_max=None,
+                   sort="score", top_per_video=None):
             return []
 
     opened = []

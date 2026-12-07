@@ -250,6 +250,8 @@ def main(argv=None):
             res = vs.search(q, a.k, mode=a.mode, **options)
             _print_results(res, a.json, links=not a.no_links)
             _export(res, a.export)
+            if a.open:
+                _open_top_hit(res)
             _write_outputs(res, a)
             if a.html:
                 write_html_report(res, a.html, query=q)
