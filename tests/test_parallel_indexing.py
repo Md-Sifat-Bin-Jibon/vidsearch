@@ -11,7 +11,7 @@ from vidsearch.core import VidSearch
 from vidsearch.encoders.base import Encoder
 from vidsearch.registry import ENCODERS
 
-COLORS = {"blue": (255, 0, 0), "red": (0, 0, 255)}
+COLORS = {"blue": (255, 0, 0), "red": (0, 0, 255), "green": (0, 255, 0)}
 
 
 class _ColorEncoder(Encoder):
