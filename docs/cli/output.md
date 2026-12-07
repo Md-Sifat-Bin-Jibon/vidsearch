@@ -5,3 +5,4 @@
 - `--html PATH` writes a report with thumbnails.
 - `--csv PATH` writes the results as a spreadsheet (rank, timestamp, video, source, score, transcript snippet) and `--srt PATH` writes them as SRT entries usable as chapter markers in video players.
 - `--export DIRECTORY` needs FFmpeg to save a short clip around each hit.
+- `--open` launches the top hit in a video player at its timestamp: mpv, vlc or ffplay is used with the start time when installed, otherwise the file opens in the system's default player without seeking. The launch message goes to stderr, so `--json` output stays clean.

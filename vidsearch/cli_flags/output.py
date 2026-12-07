@@ -8,6 +8,9 @@ def register(index, search) -> None:
     search.add_argument("--html", help="write an HTML report with thumbnails to this path")
     search.add_argument("--export", metavar="DIR",
                         help="cut a +/-3s clip around each hit into DIR (needs ffmpeg)")
+    search.add_argument("--open", action="store_true",
+                        help="open the top hit in a video player at its timestamp "
+                             "(mpv/vlc/ffplay when installed, else the OS default opener)")
     search.add_argument("--no-links", action="store_true",
                         help="do not print clickable file links in terminal output")
     search.add_argument("--csv", metavar="PATH", help="also write the results as CSV to this path")
