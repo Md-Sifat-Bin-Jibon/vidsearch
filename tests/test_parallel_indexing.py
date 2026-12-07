@@ -29,22 +29,24 @@ class _ColorEncoder(Encoder):
         return self._vectors[[colors.index(t) for t in texts]]
 
 
-def _make_video(path, color, seconds=2, fps=4):
+def _make_video(path, colors, seconds_per_color=1, fps=4):
+    """One solid color per second, so each query color has a unique best timestamp."""
     writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), fps, (32, 32))
     try:
         assert writer.isOpened(), "OpenCV could not create the MJPG test video"
-        for _ in range(int(seconds * fps)):
-            writer.write(np.full((32, 32, 3), color, dtype=np.uint8))
+        for color in colors:
+            for _ in range(int(seconds_per_color * fps)):
+                writer.write(np.full((32, 32, 3), color, dtype=np.uint8))
     finally:
         writer.release()
 
 
 def _make_folder(tmp_path, broken=False):
-    """Two tiny good videos; optionally one file that cannot be opened at all."""
+    """Two tiny good videos; only b-red.avi contains red (and only in its first second)."""
     folder = tmp_path / "videos"
     folder.mkdir()
-    _make_video(folder / "a-blue.avi", COLORS["blue"])
-    _make_video(folder / "b-red.avi", COLORS["red"])
+    _make_video(folder / "a-blue.avi", [COLORS["blue"], COLORS["green"]])
+    _make_video(folder / "b-red.avi", [COLORS["red"], COLORS["blue"]])
     if broken:
         (folder / "z-broken.avi").write_text("this is not a video at all")
     return folder
@@ -73,7 +75,7 @@ def test_parallel_run_matches_serial_and_stays_searchable(tmp_path, color_encode
     main(["search", "red", "--db", str(parallel), "--window", "0", "-k", "3", "--json"])
     hits = json.loads(capsys.readouterr().out)
     assert hits and Path(hits[0]["video"]).name == "b-red.avi"
-    assert hits[0]["t"] == pytest.approx(1.0)
+    assert hits[0]["t"] == pytest.approx(0.0)  # red fills only the first second of b-red
 
 
 def test_python_api_workers_matches_serial(tmp_path, color_encoder):
