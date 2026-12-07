@@ -19,6 +19,7 @@ speech = ["faster-whisper"]
 ocr = ["easyocr"]
 dev = ["pytest", "pytest-cov", "ruff"]
 app = ["gradio==6.32.0"]
+serve = ["fastapi", "uvicorn", "python-multipart"]
 
 [project.scripts]
 vidsearch = "vidsearch.cli:main"
