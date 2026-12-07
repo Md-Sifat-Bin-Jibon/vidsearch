@@ -9,6 +9,7 @@ nav:
   - How it works: architecture.md
   - Command-line reference: cli.md
   - Python API: api.md
+  - Cookbook: cookbook.md
   - FAQ: faq.md
 plugins:
   - search
