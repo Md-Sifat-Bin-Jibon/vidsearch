@@ -12,7 +12,7 @@ vidsearch index PATH [-o OUTPUT] [--fps FPS] [--index numpy|faiss|chroma]
 - In a directory, files with these extensions are indexed (case-insensitive): `.avi`, `.flv`, `.m4v`, `.mkv`, `.mov`, `.mp4`, `.mpeg`, `.mpg`, `.ts`, `.webm`, `.wmv`.
 - Sampling defaults to one frame per second. Use `--encoder` to choose a registered encoder, or select a model and pretrained tag using `--model` and `--pretrained`.
 - Use `--device cpu|cuda|mps` to pin the device the encoder runs on; by default it is auto-detected (CUDA, else CPU).
-- The default index is `numpy`; install the `faiss` or `chroma` extra for those alternative backends.
+- The default index is `numpy`, which memory-maps its vectors file on load so a large index does not have to fit in RAM; install the `faiss` or `chroma` extra for those alternative backends.
 - `--transcribe` requires the `speech` extra, and `--ocr` requires the `ocr` extra.
 - In a folder, a file that cannot be fully indexed is reported on stderr instead of aborting the run: a file that never opened is skipped, and one that fails mid-decode keeps the frames already decoded (the warning says how many). The index is still saved with everything that worked. Naming a broken file directly still fails with a clear error.
 

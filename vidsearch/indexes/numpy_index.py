@@ -36,7 +36,10 @@ class NumpyIndex(Index):
     @classmethod
     def load(cls, path):
         obj = cls()
-        obj.vecs = np.load(os.path.join(path, "vectors.npy"))
+        # Memory-map the vectors file so a huge index does not have to fit in RAM:
+        # pages are read on demand as queries touch them. Nothing mutates self.vecs
+        # in place (add() builds a new array), so read-only mmap is safe.
+        obj.vecs = np.load(os.path.join(path, "vectors.npy"), mmap_mode="r")
         with open(os.path.join(path, "metas.json")) as f:
             obj.metas = json.load(f)["metas"]
         return obj
