@@ -10,6 +10,6 @@ def register(index, search) -> None:
     configurable(index, "--encoder", default="siglip", allowed=ENCODERS).completer = offer(ENCODERS)
     device = index.add_argument("--device", help="device for the encoder: cpu | cuda | mps (default: auto-detect)")
     device.completer = offer(["cpu", "cuda", "mps"])
-    index.add_argument("--index", default="numpy", help="numpy | faiss | chroma").completer = offer(INDEXES)
+    index.add_argument("--index", default="numpy", help="numpy | faiss | faiss-hnsw | faiss-ivf | chroma | lancedb").completer = offer(INDEXES)
     index.add_argument("--model", help="open_clip model name, e.g. ViT-SO400M-14-SigLIP-384 (more accurate, bigger)")
     index.add_argument("--pretrained", help="open_clip pretrained tag, e.g. webli")
