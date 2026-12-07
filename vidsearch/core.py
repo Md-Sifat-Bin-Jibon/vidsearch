@@ -175,7 +175,22 @@ class VidSearch:
         after = sum(1 for s in self.screen_text.segments if s["video"] == video)
         return {"words": words_removed, "segments": before - after}
 
-    def add_path(self, path: str) -> int:
+    @staticmethod
+    def _indexed_videos(index) -> set:
+        """Video paths already present in `index`; empty when the backend cannot enumerate them."""
+        metas = getattr(index, "metas", None)
+        if metas is None:
+            collection = getattr(index, "_collection", None)  # chroma backend
+            if collection is not None:
+                try:
+                    metas = collection.get(include=["metadatas"]).get("metadatas") or []
+                except Exception:
+                    metas = []
+            else:
+                metas = []
+        return {m["video"] for m in metas if m.get("video")}
+
+    def add_path(self, path: str, resume: bool = False, save_to: Optional[str] = None) -> int:
         """Index a video file or a folder of videos.
 
         When indexing a folder, a file that cannot be fully indexed is reported on
@@ -183,16 +198,27 @@ class VidSearch:
         longer discard the work already done on the other files. Frames decoded
         before the failure stay in the index (they are valid data); the warning
         says exactly how many were kept when the backend can count them.
+
+        With `resume=True` (the CLI's `--resume`), files that are already in the
+        index are skipped, and with `save_to` set the index is written back after
+        every successfully indexed video, so an interrupted run only loses the
+        file that was being processed.
         """
         if os.path.isdir(path):
+            done = self._indexed_videos(self.index) if resume else set()
             total, failed = 0, []
             for root, _, files in os.walk(path):
                 for f in sorted(files):
                     if os.path.splitext(f)[1].lower() in VIDEO_EXT:
                         fp = os.path.join(root, f)
+                        if resume and os.path.abspath(fp) in done:
+                            print(f"skipping {f}: already indexed")
+                            continue
                         before = self._index_count(getattr(self, "index", None))
                         try:
                             total += self.add_video(fp)
+                            if resume and save_to:
+                                self.save(save_to)  # keep finished work even if a later file kills the run
                         except (SystemExit, Exception) as e:
                             failed.append(fp)
                             kept = None
@@ -214,7 +240,13 @@ class VidSearch:
                     file=sys.stderr,
                 )
             return total
-        return self.add_video(path)
+        if resume and os.path.abspath(path) in self._indexed_videos(self.index):
+            print(f"skipping {os.path.basename(path)}: already indexed")
+            return 0
+        n = self.add_video(path)
+        if resume and save_to:
+            self.save(save_to)
+        return n
 
     # ---- search ----
     def _format(self, hits, k: int, window: float = 3.0) -> List[dict]:

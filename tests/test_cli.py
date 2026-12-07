@@ -29,7 +29,7 @@ def _run_index(monkeypatch, *extra):
         def __init__(self, **kwargs):
             calls["init"] = kwargs
 
-        def add_path(self, path):
+        def add_path(self, path, resume=False, save_to=None):
             calls["path"] = path
 
         def save(self, path):

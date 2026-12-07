@@ -10,7 +10,7 @@ class _Recorder:
     def __init__(self, **kwargs):
         _Recorder.last_kwargs = kwargs
 
-    def add_path(self, path):
+    def add_path(self, path, resume=False, save_to=None):
         self.path = path
 
     def save(self, out):

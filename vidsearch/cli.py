@@ -8,6 +8,7 @@ os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 
 from .core import VidSearch, fmt_ts
 from .export import ensure_ffmpeg, export_clips
+from .registry import OCRS, TRANSCRIBERS, get
 from .report import write_html_report
 
 
@@ -147,6 +148,8 @@ def main(argv=None):
     i.add_argument("--ocr", action="store_true", help="also index on-screen text with EasyOCR (needs vidsearch[ocr])")
     i.add_argument("--ocr-langs", default="en", help="comma-separated EasyOCR languages, e.g. en,bn")
     i.add_argument("--ocr-every", type=float, default=2.0, help="seconds between OCR'd frames")
+    i.add_argument("--resume", action="store_true",
+                   help="continue an interrupted run: skip already-indexed files and save after every video")
 
     s = sub.add_parser("search", help="Search an existing index")
     s.add_argument("query", nargs="?")
@@ -173,19 +176,27 @@ def main(argv=None):
     if a.cmd == "index":
         kw = {k: v for k, v in {"model": a.model, "pretrained": a.pretrained, "device": a.device}.items() if v}
         tkw = {k: v for k, v in {"model": a.whisper_model, "language": a.language}.items() if v}
-        vs = VidSearch(
-            encoder=a.encoder,
-            index=a.index,
-            fps=a.fps,
-            extractor=a.extractor,
-            encoder_kw=kw,
-            transcriber="whisper" if a.transcribe else None,
-            transcriber_kw=tkw,
-            ocr="easyocr" if a.ocr else None,
-            ocr_kw={"languages": a.ocr_langs.split(",")},
-            ocr_every=a.ocr_every,
-        )
-        vs.add_path(a.path)
+        if a.resume and os.path.isfile(os.path.join(a.out, "config.json")):
+            vs = VidSearch.load(a.out)  # the saved index keeps its own encoder/extractor settings
+            # these flags decide what the *remaining* files get (e.g. the run died before transcribing them)
+            if a.transcribe and vs.transcriber is None:
+                vs.transcriber = get(TRANSCRIBERS, "whisper", **tkw)
+            if a.ocr and vs.ocr is None:
+                vs.ocr = get(OCRS, "easyocr", **{"languages": a.ocr_langs.split(",")})
+        else:
+            vs = VidSearch(
+                encoder=a.encoder,
+                index=a.index,
+                fps=a.fps,
+                extractor=a.extractor,
+                encoder_kw=kw,
+                transcriber="whisper" if a.transcribe else None,
+                transcriber_kw=tkw,
+                ocr="easyocr" if a.ocr else None,
+                ocr_kw={"languages": a.ocr_langs.split(",")},
+                ocr_every=a.ocr_every,
+            )
+        vs.add_path(a.path, resume=a.resume, save_to=a.out if a.resume else None)
         vs.save(a.out)
         print(f"saved index to {a.out}")
     elif a.cmd == "info":

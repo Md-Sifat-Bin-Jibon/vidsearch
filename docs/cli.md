@@ -16,6 +16,7 @@ vidsearch index PATH [-o OUTPUT] [--fps FPS] [--index numpy|faiss|chroma]
 - `--transcribe` requires the `speech` extra, and `--ocr` requires the `ocr` extra.
 - In a folder, a file that cannot be fully indexed is reported on stderr instead of aborting the run: a file that never opened is skipped, and one that fails mid-decode keeps the frames already decoded (the warning says how many). The index is still saved with everything that worked. Naming a broken file directly still fails with a clear error.
 - With `--ocr`, words that appear in more than 60% of a video's on-screen text segments are treated as watermarks (channel handles, series titles) and dropped; segments left without any text are removed too.
+- `--resume` continues an interrupted run: when the output index already exists it is loaded first, files that are already indexed are skipped with a short note, and the index is saved after every successfully indexed video, so a crash can only lose the file that was being processed. Pass the same `--transcribe` / `--ocr` flags as the original run so the remaining files are processed the same way.
 
 ## Inspect an index
 
