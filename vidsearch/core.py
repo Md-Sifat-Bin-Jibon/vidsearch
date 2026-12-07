@@ -17,6 +17,10 @@ from .transcript import TranscriptIndex, tokenize
 
 VIDEO_EXT = {".avi", ".flv", ".m4v", ".mkv", ".mov", ".mp4", ".mpeg", ".mpg", ".ts", ".webm", ".wmv"}
 
+# Schema version of the saved index (config.json). Bump when the on-disk format
+# changes and add a migration step in load() for every older version.
+FORMAT_VERSION = 1
+
 
 def match_video(path: str, patterns: List[str]) -> bool:
     """True if any pattern matches the video's basename (case-insensitive) or its full path (glob)."""
@@ -295,7 +299,8 @@ class VidSearch:
             self.screen_text.save(path)
         with open(os.path.join(path, "config.json"), "w") as f:
             json.dump(
-                    {"encoder": self.encoder_name,
+                    {"format_version": FORMAT_VERSION,
+                    "encoder": self.encoder_name,
                     "index": self.index_name,
                     "encoder_kw": self.encoder_kw,
                     "extractor": self.extractor_name,
@@ -319,6 +324,21 @@ class VidSearch:
                 cfg = json.load(f)
             if not isinstance(cfg, dict):
                 raise TypeError(f"config.json must hold a JSON object, got {type(cfg).__name__}")
+            # Versioning: pre-#108 indexes carry no format_version, and v1 is the
+            # first versioned schema, so a missing key loads as-is (nothing to
+            # migrate). Bump FORMAT_VERSION and add a migration step here when the
+            # format actually changes.
+            ver = cfg.get("format_version", FORMAT_VERSION)
+            if not isinstance(ver, int) or isinstance(ver, bool):
+                raise TypeError(f"format_version must be an integer, got {ver!r}")
+            if ver < FORMAT_VERSION:
+                pass  # migration steps for older versions go here; v1 is the first
+            if ver > FORMAT_VERSION:
+                raise SystemExit(
+                    f"Index at '{path}' was written by a newer vidsearch "
+                    f"(format version {ver}, this build supports {FORMAT_VERSION}). "
+                    "Upgrade vidsearch to load it."
+                )
             obj.encoder_name, obj.index_name = cfg["encoder"], cfg["index"]
             obj.encoder_kw = cfg.get("encoder_kw", {})
             if not isinstance(obj.encoder_kw, dict):
