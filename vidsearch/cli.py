@@ -1,3 +1,4 @@
+# PYTHON_ARGCOMPLETE_OK
 import argparse
 import json
 import os
@@ -9,6 +10,7 @@ os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 from . import doctor
 from .core import VidSearch, fmt_ts
 from .export import ensure_ffmpeg, export_clips
+from .registry import ENCODERS, EXTRACTORS, INDEXES
 from .report import write_html_report
 
 
@@ -21,6 +23,20 @@ def _use_utf8_output() -> None:
         encoding = (getattr(stream, "encoding", None) or "").lower().replace("-", "").replace("_", "")
         if encoding != "utf8" and hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
+
+
+def _offer(names):
+    """Return a tab-completion callback that offers ``names`` (read when completing, so plugins are included)."""
+    return lambda **_: sorted(names)
+
+
+def _enable_completion(parser: argparse.ArgumentParser) -> None:
+    """Answer shell tab-completion requests when the optional ``argcomplete`` package is installed."""
+    try:
+        import argcomplete
+    except ImportError:
+        return
+    argcomplete.autocomplete(parser)
 
 
 LOW_SCORE = 0.05  # below this, the best hit is unlikely to be what the user is looking for
@@ -135,17 +151,20 @@ def main(argv=None):
     i = sub.add_parser("index", help="Index a video file or folder")
     i.add_argument("path")
     i.add_argument("-o", "--out", default=".vidsearch")
-    i.add_argument("--encoder", default="siglip")
-    i.add_argument("--device", help="device for the encoder: cpu | cuda | mps (default: auto-detect)")
-    i.add_argument("--index", default="numpy", help="numpy | faiss | chroma")
+    i.add_argument("--encoder", default="siglip").completer = _offer(ENCODERS)
+    device = i.add_argument("--device", help="device for the encoder: cpu | cuda | mps (default: auto-detect)")
+    device.completer = _offer(["cpu", "cuda", "mps"])
+    i.add_argument("--index", default="numpy", help="numpy | faiss | chroma").completer = _offer(INDEXES)
     i.add_argument("--model", help="open_clip model name, e.g. ViT-SO400M-14-SigLIP-384 (more accurate, bigger)")
     i.add_argument("--pretrained", help="open_clip pretrained tag, e.g. webli")
-    i.add_argument("--extractor", default="fixed_fps", help="fixed_fps | pyav | keyframes")
+    extractor = i.add_argument("--extractor", default="fixed_fps", help="fixed_fps | pyav | keyframes")
+    extractor.completer = _offer(EXTRACTORS)
     i.add_argument("--workers", type=int, default=1, metavar="N",
                    help="decode several videos in parallel (default: 1 = serial)")
     i.add_argument("--fps", type=float, default=1.0)
     i.add_argument("--transcribe", action="store_true", help="also index speech with Whisper (needs vidsearch[speech])")
-    i.add_argument("--whisper-model", default="base", help="tiny | base | small | medium | large-v3")
+    whisper = i.add_argument("--whisper-model", default="base", help="tiny | base | small | medium | large-v3")
+    whisper.completer = _offer(["tiny", "base", "small", "medium", "large-v3"])
     i.add_argument("--language", help="force speech language, e.g. en, bn (default: auto-detect)")
     i.add_argument("--ocr", action="store_true", help="also index on-screen text with EasyOCR (needs vidsearch[ocr])")
     i.add_argument("--ocr-langs", default="en", help="comma-separated EasyOCR languages, e.g. en,bn")
@@ -176,6 +195,7 @@ def main(argv=None):
 
     sub.add_parser("doctor", help="Check your setup: Python, torch, CUDA/MPS, ffmpeg, extras, model cache")
 
+    _enable_completion(p)
     a = p.parse_args(argv)
     if a.cmd == "index":
         kw = {k: v for k, v in {"model": a.model, "pretrained": a.pretrained, "device": a.device}.items() if v}
