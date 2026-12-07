@@ -66,6 +66,7 @@ Searching runs the query through the same stores and merges the hits:
    | --- | --- | --- |
    | `numpy` (default) | none | `vectors.npy`, `metas.json` |
    | `faiss` | `vidsearch[faiss]` | `index.faiss`, `metas.json` |
+   | `faiss-hnsw`, `faiss-ivf` | `vidsearch[faiss]` | `index.faiss`, `metas.json` |
    | `chroma` | `vidsearch[chroma]` | `chroma/` |
 
    Every index also writes `config.json` (encoder, index backend, encoder
