@@ -1,0 +1,163 @@
+"""Environment diagnostics for `vidsearch doctor`: nothing here downloads a model or touches an index."""
+import importlib.util
+import os
+import platform
+import shutil
+import subprocess
+import sys
+from typing import Dict, Optional
+
+from . import __version__
+
+# Extra name (see [project.optional-dependencies] in pyproject.toml) -> module that proves it is installed.
+# Add a line here when a new extra is added.
+EXTRAS = {
+    "pyav": "av",
+    "faiss": "faiss",
+    "chroma": "chromadb",
+    "speech": "faster_whisper",
+    "ocr": "easyocr",
+    "app": "gradio",
+}
+
+
+def _has_module(name: str) -> bool:
+    """True if `name` can be imported, checked without importing it (None in sys.modules means blocked)."""
+    if name in sys.modules:
+        return sys.modules[name] is not None
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def torch_info() -> Optional[dict]:
+    """None if torch is not installed, {"error": ...} if it is installed but cannot be probed, else its facts."""
+    if not _has_module("torch"):
+        return None
+    try:
+        torch = importlib.import_module("torch")
+        cuda = bool(torch.cuda.is_available())
+        mps = getattr(torch.backends, "mps", None)
+        return {
+            "version": str(torch.__version__),
+            "cuda_build": getattr(torch.version, "cuda", None),
+            "cuda": cuda,
+            "cuda_device": torch.cuda.get_device_name(0) if cuda else None,
+            "mps": bool(mps and mps.is_available()),
+        }
+    except Exception as e:  # a broken torch install must be reported, not crash the diagnostics
+        return {"error": f"{type(e).__name__}: {e}"}
+
+
+def ffmpeg_info() -> Dict[str, Optional[str]]:
+    """Where ffmpeg is on PATH and which version it reports (version is None if it cannot be run)."""
+    path = shutil.which("ffmpeg")
+    version = None
+    if path:
+        try:
+            out = subprocess.run([path, "-version"], capture_output=True, text=True, timeout=10).stdout
+            words = (out.splitlines() or [""])[0].split()
+            if words[:2] == ["ffmpeg", "version"] and len(words) > 2:
+                version = words[2]
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return {"path": path, "version": version}
+
+
+def extras_status() -> Dict[str, bool]:
+    """Which optional extras are installed (looked up without importing them)."""
+    return {name: _has_module(module) for name, module in EXTRAS.items()}
+
+
+def hf_cache_dir() -> str:
+    """The Hugging Face hub cache folder, following huggingface_hub's environment variable rules."""
+    explicit = os.environ.get("HF_HUB_CACHE")
+    if explicit:
+        return os.path.expanduser(explicit)
+    hf_home = os.environ.get("HF_HOME")
+    if hf_home:
+        return os.path.join(os.path.expanduser(hf_home), "hub")
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return os.path.join(os.path.expanduser(base), "huggingface", "hub")
+
+
+def dir_size(path: str) -> Optional[int]:
+    """Total bytes of the regular files under `path`, or None if it does not exist.
+
+    Symlinks are skipped: the Hugging Face cache links every file in `snapshots/` to a real copy in `blobs/`,
+    so following them would count each model twice.
+    """
+    if not os.path.isdir(path):
+        return None
+    total = 0
+    for root, _, files in os.walk(path):
+        for name in files:
+            full = os.path.join(root, name)
+            if os.path.islink(full):
+                continue
+            try:
+                total += os.path.getsize(full)
+            except OSError:
+                pass
+    return total
+
+
+def collect() -> dict:
+    """Gather every fact the report shows."""
+    cache = hf_cache_dir()
+    return {
+        "version": __version__,
+        "python": {"version": platform.python_version(), "executable": sys.executable},
+        "platform": platform.platform(),
+        "torch": torch_info(),
+        "ffmpeg": ffmpeg_info(),
+        "extras": extras_status(),
+        "cache": {"path": cache, "bytes": dir_size(cache)},
+    }
+
+
+def _size(n: float) -> str:
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024 or unit == "TB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024.0
+
+
+def render(info: dict) -> str:
+    """Format `collect()` output as aligned text, with an install hint for every missing extra."""
+    py = info["python"]
+    rows = [
+        ("vidsearch", info["version"]),
+        ("python", f"{py['version']}  ({py['executable']})"),
+        ("platform", info["platform"]),
+    ]
+    t = info["torch"]
+    if t is None:
+        rows.append(("torch", "not installed"))
+    elif t.get("error"):
+        rows.append(("torch", f"broken install: {t['error']}"))
+    else:
+        rows.append(("torch", t["version"]))
+        cuda = f"available: {t['cuda_device']}" if t["cuda"] else "not available"
+        if t.get("cuda_build"):
+            cuda += f"  (torch built for CUDA {t['cuda_build']})"
+        rows.append(("cuda", cuda))
+        rows.append(("mps", "available" if t["mps"] else "not available"))
+    ff = info["ffmpeg"]
+    if ff["path"]:
+        rows.append(("ffmpeg", f"{ff['version'] or 'found'}  ({ff['path']})"))
+    else:
+        rows.append(("ffmpeg", "not found  (needed for --export)"))
+    cache = info["cache"]
+    if cache["bytes"] is None:
+        rows.append(("model cache", f"not found  ({cache['path']})"))
+    else:
+        rows.append(("model cache", f"{_size(cache['bytes'])}  ({cache['path']})"))
+
+    lines = [f"{label:<16}{value}" for label, value in rows]
+    lines.append("optional extras")
+    for name, installed in info["extras"].items():
+        status = "installed" if installed else f'missing    pip install "vidsearch[{name}]"'
+        lines.append(f"  {name:<14}{status}")
+    return "\n".join(lines)

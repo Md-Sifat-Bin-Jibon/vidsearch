@@ -6,6 +6,7 @@ import sys
 os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
 os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 
+from . import doctor
 from .core import VidSearch, fmt_ts
 from .export import ensure_ffmpeg, export_clips
 from .report import write_html_report
@@ -169,6 +170,8 @@ def main(argv=None):
     n = sub.add_parser("info", help="Show what an existing index contains")
     n.add_argument("--db", default=".vidsearch")
 
+    sub.add_parser("doctor", help="Check your setup: Python, torch, CUDA/MPS, ffmpeg, extras, model cache")
+
     a = p.parse_args(argv)
     if a.cmd == "index":
         kw = {k: v for k, v in {"model": a.model, "pretrained": a.pretrained, "device": a.device}.items() if v}
@@ -190,6 +193,8 @@ def main(argv=None):
         print(f"saved index to {a.out}")
     elif a.cmd == "info":
         _show_info(a.db)
+    elif a.cmd == "doctor":
+        print(doctor.render(doctor.collect()))
     else:
         if a.image and a.query:
             raise SystemExit("Give either a text query or --image, not both.")

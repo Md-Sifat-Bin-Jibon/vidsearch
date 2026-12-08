@@ -30,6 +30,7 @@ vidsearch search "dog jumping into a pool" --export clips/   # save a +/-3s clip
 vidsearch search --image photo.jpg        # find closest moments by image
 vidsearch search "dog" --html report.html # export results with thumbnails
 vidsearch info                            # show what an index contains (encoder, frames, videos, ...)
+vidsearch doctor                          # check your setup (Python, torch, CUDA/MPS, ffmpeg, extras, model cache)
 ```
 > If `vidsearch` isn't found, use `python -m vidsearch` instead.
 ```
