@@ -78,7 +78,7 @@ query ─► SigLIP text vector ────────────────
 | Component | Built-in | Add yours in |
 |---|---|---|
 | Encoder | `siglip` | `vidsearch/encoders/` |
-| Index | `numpy`, `faiss`, `chroma` | `vidsearch/indexes/` |
+| Index | `numpy`, `faiss`, `chroma`, `lancedb` | `vidsearch/indexes/` |
 | Extractor | `fixed_fps`, `pyav`, `keyframes` | `vidsearch/extractors/` |
 
 For sparse sampling, install `pip install ".[pyav]"` and run
