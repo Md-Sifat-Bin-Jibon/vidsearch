@@ -118,6 +118,8 @@ class VidSearch:
         self.ocr = get(OCRS, ocr, **(ocr_kw or {})) if ocr else None
         self.ocr_every = ocr_every
         self.screen_text = TranscriptIndex(source="screen", file="screen_text.json")
+        # path -> {"size", "mtime"} of every video fully indexed so far (issue #20)
+        self.videos = {}
 
     # ---- indexing ----
     def add_video(self, path: str, verbose=True) -> int:
@@ -157,9 +159,28 @@ class VidSearch:
                 n_seg += 1
             if verbose:
                 print(f"transcribed {n_seg} speech segments from {path}")
+        try:  # tests (and torn files) may index paths the OS cannot stat; skip recording then
+            st = os.stat(path)
+        except OSError:
+            st = None
+        if st is not None:
+            self.videos[os.path.abspath(path)] = {"size": st.st_size, "mtime": st.st_mtime}
         if verbose:
             print(f"indexed {n} frames from {path}")
         return n
+
+    def _already_indexed(self, path: str) -> bool:
+        """True if `path` was fully indexed before and the file has not changed since.
+
+        Older indexes have no manifest; every miss (no entry, different size or
+        different mtime) means the video must be indexed again.
+        """
+        try:
+            st = os.stat(path)
+        except OSError:
+            return False
+        rec = self.videos.get(os.path.abspath(path))
+        return bool(rec) and rec.get("size") == st.st_size and rec.get("mtime") == st.st_mtime
 
     @staticmethod
     def _index_count(index) -> Optional[int]:
@@ -207,8 +228,12 @@ class VidSearch:
         after = sum(1 for s in self.screen_text.segments if s["video"] == video)
         return {"words": words_removed, "segments": before - after}
 
-    def add_path(self, path: str, workers: int = 1) -> int:
+    def add_path(self, path: str, workers: int = 1, incremental: bool = False) -> int:
         """Index a video file or a folder of videos.
+
+        With `incremental=True`, videos that are already in the manifest with the
+        same size and mtime are skipped, so re-running on a folder only indexes
+        files that are new or have changed.
 
         When indexing a folder, a file that cannot be fully indexed is reported on
         stderr instead of aborting the whole run, so one broken download can no
@@ -225,7 +250,11 @@ class VidSearch:
             for root, _, files in os.walk(path):
                 for f in sorted(files):
                     if os.path.splitext(f)[1].lower() in VIDEO_EXT:
-                        videos.append(os.path.abspath(os.path.join(root, f)))
+                        fp = os.path.abspath(os.path.join(root, f))
+                        if incremental and self._already_indexed(fp):
+                            print(f"skipping {f} (already indexed, unchanged)")
+                            continue
+                        videos.append(fp)
             if workers > 1 and len(videos) > 1:
                 return self._add_videos_parallel(videos, workers)
             total, failed = 0, []
@@ -254,6 +283,9 @@ class VidSearch:
                     file=sys.stderr,
                 )
             return total
+        if incremental and self._already_indexed(path):
+            print(f"skipping {os.path.basename(path)} (already indexed, unchanged)")
+            return 0
         return self.add_video(path)
 
     def _add_videos_parallel(self, videos: List[str], workers: int) -> int:
@@ -468,7 +500,8 @@ class VidSearch:
                     "index": self.index_name,
                     "encoder_kw": self.encoder_kw,
                     "extractor": self.extractor_name,
-                    "fps":  self.fps },
+                    "fps":  self.fps,
+                    "videos": self.videos},
                     f,)
 
     @classmethod
@@ -517,6 +550,10 @@ class VidSearch:
             obj.fps = cfg.get("fps", 1.0)
             if obj.extractor_name not in EXTRACTORS:
                 raise KeyError(f"unknown extractor '{obj.extractor_name}' (available: {sorted(EXTRACTORS)})")
+            # Indexes written before incremental indexing have no manifest.
+            obj.videos = cfg.get("videos", {})
+            if not isinstance(obj.videos, dict):
+                raise TypeError(f"videos manifest must be a JSON object, got {type(obj.videos).__name__}")
             obj.index = INDEXES[obj.index_name].load(path)
             obj.transcript = TranscriptIndex.load(path)
             obj.screen_text = TranscriptIndex.load(path, source="screen", file="screen_text.json")

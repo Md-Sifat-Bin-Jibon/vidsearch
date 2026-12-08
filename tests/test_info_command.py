@@ -26,6 +26,7 @@ def _saved_index(tmp_path):
     vs.transcript = TranscriptIndex()
     vs.transcript.add("/v/lecture.mp4", 0.0, 1.0, "hello world")
     vs.screen_text = TranscriptIndex(source="screen", file="screen_text.json")
+    vs.videos = {}
     vs.save(str(tmp_path))
     return tmp_path
 
