@@ -228,12 +228,16 @@ class VidSearch:
         after = sum(1 for s in self.screen_text.segments if s["video"] == video)
         return {"words": words_removed, "segments": before - after}
 
-    def add_path(self, path: str, workers: int = 1, incremental: bool = False) -> int:
+    def add_path(self, path: str, workers: int = 1, incremental: bool = False, save_to: Optional[str] = None) -> int:
         """Index a video file or a folder of videos.
 
         With `incremental=True`, videos that are already in the manifest with the
         same size and mtime are skipped, so re-running on a folder only indexes
         files that are new or have changed.
+
+        With `save_to` set (the CLI's `--resume`), the index is written back to
+        that path after every successfully indexed video, so an interrupted run
+        only loses the file that was being processed.
 
         When indexing a folder, a file that cannot be fully indexed is reported on
         stderr instead of aborting the whole run, so one broken download can no
@@ -256,12 +260,14 @@ class VidSearch:
                             continue
                         videos.append(fp)
             if workers > 1 and len(videos) > 1:
-                return self._add_videos_parallel(videos, workers)
+                return self._add_videos_parallel(videos, workers, save_to)
             total, failed = 0, []
             for fp in videos:
                 before = self._index_count(getattr(self, "index", None))
                 try:
                     total += self.add_video(fp)
+                    if save_to is not None:
+                        self.save(save_to)  # checkpoint so an interrupted run only loses this file
                 except (SystemExit, Exception) as e:
                     failed.append(fp)
                     kept = None
@@ -288,7 +294,7 @@ class VidSearch:
             return 0
         return self.add_video(path)
 
-    def _add_videos_parallel(self, videos: List[str], workers: int) -> int:
+    def _add_videos_parallel(self, videos: List[str], workers: int, save_to: Optional[str] = None) -> int:
         """Decode several videos in worker processes; encode here, in folder order.
 
         Batches arrive over a multiprocessing queue and are encoded strictly in
@@ -363,6 +369,8 @@ class VidSearch:
                         failed.append(current)
                     else:
                         print(f"indexed {encoded_count.get(current, 0)} frames from {current}")
+                        if save_to is not None:
+                            self.save(save_to)
                     head += 1
                     start_next()
                     continue

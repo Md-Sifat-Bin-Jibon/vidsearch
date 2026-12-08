@@ -154,6 +154,10 @@ def main(argv=None):
     i.add_argument("--incremental", action="store_true",
                    help="if an index already exists in --out, load it and skip videos that are "
                         "already indexed and unchanged (new/changed files are appended)")
+    i.add_argument("--resume", action="store_true",
+                   help="continue an interrupted run: like --incremental, plus the index is "
+                        "written back to --out after every video so a killed run only loses "
+                        "the file that was being processed")
 
     s = sub.add_parser("search", help="Search an existing index")
     s.add_argument("query", nargs="?")
@@ -187,7 +191,8 @@ def main(argv=None):
         if a.workers < 1:
             raise SystemExit(f"--workers must be >= 1, got {a.workers}")
         existing = os.path.join(a.out, "config.json")
-        if a.incremental and os.path.exists(existing):
+        incremental = a.incremental or a.resume
+        if incremental and os.path.exists(existing):
             # Resume from the saved index so old vectors/transcripts/manifest survive:
             # the saved encoder/extractor/fps settings are reused unchanged.
             vs = VidSearch.load(a.out)
@@ -209,7 +214,7 @@ def main(argv=None):
                 ocr_kw={"languages": a.ocr_langs.split(",")},
                 ocr_every=a.ocr_every,
             )
-        vs.add_path(a.path, workers=a.workers, incremental=a.incremental)
+        vs.add_path(a.path, workers=a.workers, incremental=incremental, save_to=a.out if a.resume else None)
         vs.save(a.out)
         print(f"saved index to {a.out}")
     elif a.cmd == "info":
