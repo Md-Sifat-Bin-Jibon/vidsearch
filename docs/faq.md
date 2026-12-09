@@ -8,6 +8,10 @@ Yes, automatically. Torch detects CUDA and the SigLIP encoder runs on the GPU wh
 
 The default encoder is SigLIP ViT-B-16, a few hundred MB as a checkpoint. It downloads once from Hugging Face into your local HF cache, then every later run reuses it. A bigger `--model` (e.g. `ViT-SO400M-14-SigLIP-384`) is more accurate but noticeably larger and slower.
 
+## Where are models downloaded?
+
+By default each library uses its own cache (Hugging Face for SigLIP, and so on). Set `VIDSEARCH_CACHE` or pass `--cache-dir` to `index`/`search` to keep every model under one folder instead: SigLIP/MobileCLIP in `open_clip/`, Whisper in `whisper/`, EasyOCR in `easyocr/`.
+
 ## Does it work offline?
 
 Yes, after the first model download. Indexing and searching are local operations; the only network access is fetching the model checkpoint (and Whisper/EasyOCR models if you opt into `--transcribe`/`--ocr`), which is cached afterwards. There is no telemetry anywhere in the pipeline.

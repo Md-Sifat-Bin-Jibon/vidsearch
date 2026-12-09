@@ -18,6 +18,7 @@ chroma = ["chromadb"]
 lancedb = ["lancedb"]
 speech = ["faster-whisper"]
 ocr = ["easyocr"]
+completion = ["argcomplete>=3"]
 dev = ["pytest", "pytest-cov", "ruff"]
 app = ["gradio==6.32.0"]
 

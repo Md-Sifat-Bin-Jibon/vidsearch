@@ -25,7 +25,7 @@ class _FakeOpenClip(types.ModuleType):
         super().__init__("open_clip")
         self.calls = []
 
-    def create_model_and_transforms(self, model, pretrained=None):
+    def create_model_and_transforms(self, model, pretrained=None, cache_dir=None):
         self.calls.append((model, pretrained))
         return _FakeModel(), None, object()
 

@@ -33,6 +33,7 @@ vidsearch info                            # show what an index contains (encoder
 vidsearch doctor                          # check your setup (Python, torch, CUDA/MPS, ffmpeg, extras, model cache)
 ```
 > If `vidsearch` isn't found, use `python -m vidsearch` instead.
+> For tab completion in bash, zsh, fish or PowerShell, see [Shell completion](docs/cli.md#shell-completion).
 ```
     0:42  0.183  /videos/summer.mp4
     3:15  0.171  /videos/party.mp4

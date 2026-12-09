@@ -2,19 +2,22 @@ from typing import List
 
 import numpy as np
 
+from ..cache import cache_dir as _cache_dir
 from ..registry import register_encoder
 from .base import Encoder
 
 
 @register_encoder("siglip")
 class SigLIPEncoder(Encoder):
-    def __init__(self, model: str = "ViT-B-16-SigLIP", pretrained: str = "webli", device: str = None):
+    def __init__(self, model: str = "ViT-B-16-SigLIP", pretrained: str = "webli", device: str = None,
+                 cache_dir: str = None):
         import open_clip
         import torch
 
         self.torch = torch
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        self.model, _, self.preprocess = open_clip.create_model_and_transforms(model, pretrained=pretrained)
+        self.model, _, self.preprocess = open_clip.create_model_and_transforms(model, pretrained=pretrained,
+                                                     cache_dir=_cache_dir("open_clip", cache_dir))
         self.model = self.model.to(self.device).eval()
         self.tokenizer = open_clip.get_tokenizer(model)
         self.dim = None  # set on first encode

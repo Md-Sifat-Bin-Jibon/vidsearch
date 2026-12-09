@@ -16,5 +16,6 @@ from .siglip import SigLIPEncoder
 class MobileCLIPEncoder(SigLIPEncoder):
     """MobileCLIP-S1 (datacompdr): the fastest MobileCLIP variant in open_clip."""
 
-    def __init__(self, model: str = "MobileCLIP-S1", pretrained: str = "datacompdr", device: str = None):
-        super().__init__(model=model, pretrained=pretrained, device=device)
+    def __init__(self, model: str = "MobileCLIP-S1", pretrained: str = "datacompdr", device: str = None,
+                 cache_dir: str = None):
+        super().__init__(model=model, pretrained=pretrained, device=device, cache_dir=cache_dir)
