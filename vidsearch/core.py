@@ -176,9 +176,6 @@ class VidSearch:
             st = None
         if st is not None:
             self.videos[os.path.abspath(path)] = {"size": st.st_size, "mtime": st.st_mtime}
-        if verbose:
-            print(f"indexed {n} frames from {path}")
-        return n
 
     def _already_indexed(self, path: str) -> bool:
         """True if `path` was fully indexed before and the file has not changed since.
