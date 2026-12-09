@@ -51,8 +51,10 @@ vidsearch search [QUERY] [--db INDEX] [-k RESULTS] [--mode MODE] [--json]
 - Repeat `--video NAME_OR_GLOB` to limit the set of searched videos. Quote wildcard values to prevent your shell from expanding them.
 - Use `--from TIME` and `--to TIME` to restrict results to a time span. `TIME` accepts seconds (`90.5`), `mm:ss` (`1:30`) or `hh:mm:ss` (`1:02:05`). Speech and on-screen text hits are kept when they overlap the span.
 - Results are sorted by score by default. Use `--sort time` to list the top matches in chronological order instead.
+- In a terminal, each result's file name is a clickable `file://` link (OSC 8) that opens the video. Output stays plain when piped or with `--no-links`.
 - Add `--json` for machine-readable results. `--export DIRECTORY` needs FFmpeg to save a short clip around each hit.
 - When the best score is very low, a `No strong match found` hint is printed to stderr with suggestions; `--json` output is never affected.
+- `--csv PATH` writes the results as a spreadsheet (rank, timestamp, video, source, score, transcript snippet) and `--srt PATH` writes them as SRT entries usable as chapter markers in video players.
 
 ## Shell completion
 

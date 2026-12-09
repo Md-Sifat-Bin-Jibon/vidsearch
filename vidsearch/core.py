@@ -122,18 +122,13 @@ class VidSearch:
     # ---- indexing ----
     def add_video(self, path: str, verbose=True) -> int:
         buf, metas, n = [], [], 0
-        last_ocr_t, last_text = None, None
+        ocr_state: dict = {}
         frames = self.extractor.frames(path)
         if verbose and tqdm is not None:
             # disable=None hides the bar when stderr is not a TTY (pipes, CI, --json)
             frames = tqdm(frames, desc=os.path.basename(path), unit="frame", disable=None)
         for t, img in frames:
-            if self.ocr is not None and (last_ocr_t is None or t - last_ocr_t >= self.ocr_every):
-                last_ocr_t = t
-                text = self.ocr.read(img)
-                if text and text != last_text:  # skip the same caption repeated across frames
-                    self.screen_text.add(os.path.abspath(path), t, t + self.ocr_every, text)
-                last_text = text
+            self._read_screen_text(os.path.abspath(path), t, img, ocr_state)
             buf.append(img)
             metas.append({"video": os.path.abspath(path), "t": t})
             if len(buf) >= self.batch_size:
@@ -143,6 +138,22 @@ class VidSearch:
         if buf:
             self.index.add(self.encoder.encode_images(buf), metas)
             n += len(buf)
+        self._finish_video(path, verbose)
+        if verbose:
+            print(f"indexed {n} frames from {path}")
+        return n
+
+    def _read_screen_text(self, video: str, t: float, img, state: dict) -> None:
+        """OCR one frame if due; `state` carries the last read time and text of this video."""
+        if self.ocr is None or ("t" in state and t - state["t"] < self.ocr_every):
+            return
+        text = self.ocr.read(img)
+        if text and text != state.get("text"):  # skip the same caption repeated across frames
+            self.screen_text.add(video, t, t + self.ocr_every, text)
+        state.update(t=t, text=text)
+
+    def _finish_video(self, path: str, verbose: bool) -> None:
+        """Per-video steps after the last frame: watermark cleanup and speech transcription."""
         if self.ocr is not None:
             wm = self._drop_watermark_words(os.path.abspath(path))
             if verbose and wm["words"]:
@@ -157,9 +168,6 @@ class VidSearch:
                 n_seg += 1
             if verbose:
                 print(f"transcribed {n_seg} speech segments from {path}")
-        if verbose:
-            print(f"indexed {n} frames from {path}")
-        return n
 
     @staticmethod
     def _index_count(index) -> Optional[int]:
@@ -259,12 +267,16 @@ class VidSearch:
     def _add_videos_parallel(self, videos: List[str], workers: int) -> int:
         """Decode several videos in worker processes; encode here, in folder order.
 
+        OCR and transcription also run here, since this process owns the models.
+
         Batches arrive over a multiprocessing queue and are encoded strictly in
         submission order, so the saved index is identical to the serial run.
-        Batches decoded ahead of their turn wait in memory; the queue's maxsize
-        bounds how far decoding may run ahead of encoding. A video whose decoder
-        fails is reported on stderr with the same wording as the serial path, and
-        the frames already encoded for it stay in the index.
+        Batches decoded ahead of their turn wait in memory with no fixed limit:
+        the queue is drained until the head video's next batch turns up. A video
+        that fails is reported on stderr with the same wording as the serial path,
+        and the frames already encoded for it stay in the index. If its decoder
+        is what failed, the unfinished batch is never sent, so unlike the serial
+        path those frames are not OCR'd either.
         """
         import multiprocessing as mp
 
@@ -277,9 +289,10 @@ class VidSearch:
         buffers: dict = {}       # path -> pending batches (deque), in arrival order
         decoding: dict = {}      # path -> worker process
         finished = set()
-        errors: dict = {}        # path -> decode exception
+        errors: dict = {}        # path -> why it failed (decode, OCR, encode or speech)
         encoded_count: dict = {}  # path -> frames encoded so far
         failed = []
+        ocr_state: dict = {}     # for videos[head] only
 
         def start_next():
             nonlocal next_idx
@@ -303,10 +316,11 @@ class VidSearch:
                 while buf:
                     batch = buf.popleft()
                     frames, metas = [], []
-                    for t, img in batch:
-                        frames.append(img)
-                        metas.append({"video": current, "t": t})
                     try:
+                        for t, img in batch:
+                            self._read_screen_text(current, t, img, ocr_state)
+                            frames.append(img)
+                            metas.append({"video": current, "t": t})
                         self.index.add(self.encoder.encode_images(frames), metas)
                     except (SystemExit, Exception) as e:
                         errors[current] = e
@@ -317,6 +331,11 @@ class VidSearch:
                     total += len(metas)
                     buf = buffers.get(current)
                 if current in finished and not buffers.get(current):
+                    if current not in errors:
+                        try:
+                            self._finish_video(current, verbose=True)
+                        except (SystemExit, Exception) as e:
+                            errors[current] = e
                     if current in errors:
                         e = errors[current]
                         kept = encoded_count.get(current, 0)
@@ -332,9 +351,14 @@ class VidSearch:
                     else:
                         print(f"indexed {encoded_count.get(current, 0)} frames from {current}")
                     head += 1
+                    ocr_state = {}
                     start_next()
                     continue
                 # Nothing encodable for the head yet: wait for queue traffic.
+                # A failed video's worker holds its slot until it ends, so the head
+                # video may not be running yet; start it as soon as a slot frees up.
+                if head >= next_idx:
+                    start_next()
                 try:
                     path, batch, err = queue.get(timeout=60)
                 except Empty:
@@ -358,7 +382,7 @@ class VidSearch:
                     p = decoding.pop(path, None)
                     if p is not None:
                         p.join()
-                else:
+                elif path not in errors:  # a failed video's worker may still be sending
                     buffers.setdefault(path, deque()).append(batch)
         finally:
             for p in list(decoding.values()):
