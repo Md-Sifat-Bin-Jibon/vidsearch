@@ -412,13 +412,21 @@ class VidSearch:
 
     def search(self, query: str, k: int = 5, mode: str = "auto", videos: Optional[List[str]] = None,
                window: float = 3.0, t_min: Optional[float] = None, t_max: Optional[float] = None,
-               sort: str = "score") -> List[dict]:
+               sort: str = "score", weights: Optional[dict] = None) -> List[dict]:
         """mode: visual, speech, text (on-screen), hybrid, or auto (hybrid if any text index exists).
         videos: optional name/glob patterns; only hits from matching videos are returned.
         window: hits from the same video within `window` seconds are merged (best score kept).
         t_min/t_max: optional seconds; only hits overlapping that time span are returned.
         sort: 'score' (default, best matches first) or 'time' (the top-k merged hits
         in chronological order by timestamp, then video name)."""
+                   w={"visual":1.0, "speech":1.0, "text":1.0}
+                   if weights:
+                       for key, val in weights.items():
+                           if key not in w:
+                               raise ValueError(f"Unknown weight key '{key}'. Choose from: visual, speech, text.")
+                               if val < 0:
+                                   raise ValueError(f"Weight for '{key}' must be >= 0, got {val}.")
+                                   w[key] = float(val)
         if sort not in ("score", "time"):
             raise ValueError(f"Unknown sort '{sort}'. Use score or time.")
         fetch = k * 20 if videos else k * 5
@@ -453,8 +461,10 @@ class VidSearch:
         # Hybrid: visual cosine scores are small (~0.0-0.2), so rescale them to at most 0.8.
         # A full keyword match in speech/on-screen text (score 1.0) therefore outranks the best visual frame.
         top = max((s for s, _ in visual), default=0)
-        scaled = [(0.8 * s / top if top > 0 else 0.0, m) for s, m in visual]
-        return self._format(scaled + speech + screen, k, window, sort)
+        scaled = [(w["visual"] * (0.8 * s / top) if top > 0 else 0.0, m) for s, m in visual]
+                   speech_w = [(w["speech"] * s, m) for s, m in speech]
+                   screen_w = [(w["text"] * s, m) for s, m in screen]
+        return self._format(scaled + speech_w + screen_w, k, window, sort)
 
     def search_image(self, path: str, k: int = 5, videos: Optional[List[str]] = None,
                      window: float = 3.0, t_min: Optional[float] = None, t_max: Optional[float] = None,
