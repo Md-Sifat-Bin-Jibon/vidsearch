@@ -419,14 +419,14 @@ class VidSearch:
         t_min/t_max: optional seconds; only hits overlapping that time span are returned.
         sort: 'score' (default, best matches first) or 'time' (the top-k merged hits
         in chronological order by timestamp, then video name)."""
-                   w={"visual":1.0, "speech":1.0, "text":1.0}
+                   w = {"visual":1.0, "speech":1.0, "text":1.0}
                    if weights:
                        for key, val in weights.items():
                            if key not in w:
                                raise ValueError(f"Unknown weight key '{key}'. Choose from: visual, speech, text.")
-                               if val < 0:
-                                   raise ValueError(f"Weight for '{key}' must be >= 0, got {val}.")
-                                   w[key] = float(val)
+                           if val < 0:
+                               raise ValueError(f"Weight for '{key}' must be >= 0, got {val}.")
+                            w[key] = float(val)
         if sort not in ("score", "time"):
             raise ValueError(f"Unknown sort '{sort}'. Use score or time.")
         fetch = k * 20 if videos else k * 5
@@ -462,8 +462,8 @@ class VidSearch:
         # A full keyword match in speech/on-screen text (score 1.0) therefore outranks the best visual frame.
         top = max((s for s, _ in visual), default=0)
         scaled = [(w["visual"] * (0.8 * s / top) if top > 0 else 0.0, m) for s, m in visual]
-                   speech_w = [(w["speech"] * s, m) for s, m in speech]
-                   screen_w = [(w["text"] * s, m) for s, m in screen]
+        speech_w = [(w["speech"] * s, m) for s, m in speech]
+        screen_w = [(w["text"] * s, m) for s, m in screen]
         return self._format(scaled + speech_w + screen_w, k, window, sort)
 
     def search_image(self, path: str, k: int = 5, videos: Optional[List[str]] = None,
