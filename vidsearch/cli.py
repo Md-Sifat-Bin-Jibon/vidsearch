@@ -92,6 +92,26 @@ def _parse_time(value: str) -> float:
     m = nums[-2] if len(nums) >= 2 else 0.0
     return h * 3600 + m * 60 + nums[-1]
 
+def _parse_weights(raw: str | None) -> dict | None:
+    if not raw:
+        return None
+    weights = {}
+    for part in raw.split(","):
+        if "=" not in part:
+            raise SystemExit(f"Invalid --weights '{part}': expected key=value (e.g. visual=1,speech=1,text=1)")
+        k, v = part.split("=", 1)
+        k = k.strip()
+        if k not in ("visual", "speech", "text"):
+            raise SystemExit(f"Unknown weight key '{k}': use visual, speech or text")
+        try:
+            val = float(v.strip())
+        except ValueError:
+            raise SystemExit(f"Weight for '{k}' must be a number, got '{v.strip()}'") from None
+        if val < 0:
+            raise SystemExit(f"Weight for '{k}' must be >= 0, got {val:g}")
+        weights[k] = val
+        return weights 
+
 
 def _export(res, out_dir):
     """Write a clip around each hit when --export is set (messages go to stderr so --json stays clean)."""
@@ -222,6 +242,8 @@ def main(argv=None):
     s.add_argument("--csv", metavar="PATH", help="also write the results as CSV to this path")
     s.add_argument("--srt", metavar="PATH", help="also write the results as SRT chapter entries to this path")
     s.add_argument("--cache-dir", help="where model downloads are stored (default: VIDSEARCH_CACHE or library cache)")
+    s.add_argument("--weights", metavar="WEIGHTS",
+                   help="hybrid weights as key=val, e.g. visual=1,speech=1,text=1")
 
     n = sub.add_parser("info", help="Show what an existing index contains")
     n.add_argument("--db", default=".vidsearch")
@@ -294,10 +316,11 @@ def main(argv=None):
                 if not a.json:
                     print(f"saved HTML report to {a.html}")
             return
+        weights = _parse_weights(a.weights)
         queries = [a.query] if a.query else iter(lambda: input("query> ").strip(), "")
         for q in queries:
             res = vs.search(q, a.k, mode=a.mode, videos=a.videos, window=a.window, t_min=a.t_from, t_max=a.t_to,
-                            sort=a.sort)
+                            sort=a.sort, weights=weights)
             _print_results(res, a.json, links=not a.no_links)
             _export(res, a.export)
             _write_outputs(res, a)
