@@ -15,4 +15,4 @@ Run `vidsearch index --help` or `vidsearch search --help` for the complete list 
 
 Flags live in `vidsearch/cli_flags/`, one module per feature. Add yours to the module it
 belongs to, document it on the matching page above, and nothing else needs touching -
-see [Contributing](../../CONTRIBUTING.md).
+see [CONTRIBUTING.md](https://github.com/Md-Sifat-Bin-Jibon/vidsearch/blob/main/CONTRIBUTING.md).
