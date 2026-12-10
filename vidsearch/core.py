@@ -2,6 +2,7 @@ import fnmatch
 import json
 import os
 import sys
+import time
 from collections import Counter, deque
 from queue import Empty
 from typing import List, Optional
@@ -132,6 +133,7 @@ class VidSearch:
     def add_video(self, path: str, verbose=True) -> int:
         buf, metas, n = [], [], 0
         ocr_state: dict = {}
+        started = time.perf_counter()
         frames = self.extractor.frames(path)
         if verbose and tqdm is not None:
             # disable=None hides the bar when stderr is not a TTY (pipes, CI, --json)
@@ -147,9 +149,13 @@ class VidSearch:
         if buf:
             self.index.add(self.encoder.encode_images(buf), metas)
             n += len(buf)
+        # Throughput over decode+encode (transcription is excluded: it runs per video
+        # afterwards and has nothing to do with --batch-size/--fp16 tuning).
+        elapsed = time.perf_counter() - started
+        rate = f" ({n / elapsed:.1f} frames/sec)" if n and elapsed > 0 else ""
         self._finish_video(path, verbose)
         if verbose:
-            print(f"indexed {n} frames from {path}")
+            print(f"indexed {n} frames from {path}{rate}")
         return n
 
     def _read_screen_text(self, video: str, t: float, img, state: dict) -> None:
