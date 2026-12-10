@@ -13,7 +13,9 @@ from .cli_flags import _shared, register_all
 from .core import VidSearch, fmt_ts
 from .export import ensure_ffmpeg, export_clips, write_csv, write_srt
 from .registry import OCRS, TRANSCRIBERS, get
+from .remote import is_url
 from .report import write_html_report
+from .sources import expand_inputs, has_glob
 
 # Kept importable from this module: tests and third-party code use vidsearch.cli._parse_time / _offer.
 _offer = _shared.offer
@@ -156,7 +158,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="vidsearch", description="Search inside videos with natural language.")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    i = sub.add_parser("index", help="Index a video file or folder")
+    i = sub.add_parser("index", help="Index video files, folders or glob patterns")
     s = sub.add_parser("search", help="Search an existing index")
     register_all(i, s)
 
@@ -176,6 +178,13 @@ def main(argv=None):
             raise SystemExit(f"--workers must be >= 1, got {a.workers}")
         if a.max_download_mb < 0:
             raise SystemExit(f"--max-download-mb must be >= 0 (0 disables the cap), got {a.max_download_mb}")
+        if not a.path and not a.from_list:
+            raise SystemExit("Give a video file, folder, glob pattern or URL to index, or --from-list FILE.")
+        # One plain path or URL keeps the original behaviour; several paths, globs or a list are
+        # expanded up front, so a typo fails before the model loads.
+        one = a.path[0] if len(a.path) == 1 and not a.from_list else None
+        single = one is not None and (is_url(one) or os.path.exists(one) or not has_glob(one))
+        videos = None if single else expand_inputs(a.path, a.from_list)
         existing = os.path.join(a.out, "config.json")
         incremental = a.incremental or a.resume
         if incremental and os.path.exists(existing):
@@ -200,8 +209,13 @@ def main(argv=None):
                 ocr_kw={"languages": a.ocr_langs.split(",")},
                 ocr_every=a.ocr_every,
             )
-        vs.add_path(a.path, workers=a.workers, incremental=incremental, save_to=a.out if a.resume else None,
-                    max_download_mb=a.max_download_mb)
+        save_to = a.out if a.resume else None
+        if videos is None:
+            vs.add_path(a.path[0], workers=a.workers, incremental=incremental, save_to=save_to,
+                        max_download_mb=a.max_download_mb)
+        else:
+            vs.add_videos(videos, workers=a.workers, incremental=incremental, save_to=save_to,
+                          max_download_mb=a.max_download_mb)
         vs.save(a.out)
         print(f"saved index to {a.out}")
     elif a.cmd == "info":

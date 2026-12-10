@@ -1,14 +1,18 @@
 # Indexing
 
 ```text
-vidsearch index PATH [-o OUTPUT] [--fps FPS] [--index numpy|faiss|chroma|lancedb]
+vidsearch index [PATH ...] [--from-list FILE] [-o OUTPUT] [--fps FPS] [--index numpy|faiss|chroma|lancedb]
 ```
 
 ## What gets indexed
 
-- `PATH` is a video file, an input directory, or an `http://` / `https://` URL (see below). The default output is `.vidsearch`.
-- In a directory, files with these extensions are indexed (case-insensitive): `.avi`, `.flv`, `.m4v`, `.mkv`, `.mov`, `.mp4`, `.mpeg`, `.mpg`, `.ts`, `.webm`, `.wmv`.
-- In a folder, a file that cannot be fully indexed is reported on stderr instead of aborting the run: a file that never opened is skipped, and one that fails mid-decode keeps the frames already decoded (the warning says how many). The index is still saved with everything that worked. Naming a broken file directly still fails with a clear error.
+- `PATH` is a video file, a directory, a glob pattern or an `http://` / `https://` URL (see below), and you can give several. The default output is `.vidsearch`.
+- Quote glob patterns so the shell passes them through: `vidsearch index "videos/**/*.mp4"` (`**` matches any depth). A pattern that matches a folder indexes that folder; unquoted patterns expanded by bash or zsh also work.
+- `--from-list FILE` indexes the paths, patterns or URLs listed in `FILE`, one per line, and can be combined with `PATH`. Blank lines and lines starting with `#` are ignored, relative paths are resolved from the list file's folder, and `--from-list -` reads the list from stdin (`find . -name "*.mp4" | vidsearch index --from-list -`). Lists written by Windows PowerShell (UTF-16 or with a BOM) are read correctly.
+- A URL in the list (or among several `PATH`s) is downloaded and indexed under its URL exactly like a single URL `PATH`, with the same `--max-download-mb` cap; it is never treated as a glob, so `?` in a query string is safe. A URL that fails to download is skipped with a warning like a broken file. Lists that contain URLs ignore `--workers` and index one video at a time.
+- Inputs are expanded before the model loads: a missing path, or a pattern that matches no video, stops at once with a clear error. Each file or URL is indexed once, in the order given, and `--workers`, `--incremental` and `--resume` work the same as for a folder.
+- In a directory or a glob match, files with these extensions are indexed (case-insensitive): `.avi`, `.flv`, `.m4v`, `.mkv`, `.mov`, `.mp4`, `.mpeg`, `.mpg`, `.ts`, `.webm`, `.wmv`.
+- When indexing a folder, a pattern or a list, a file that cannot be fully indexed is reported on stderr instead of aborting the run: a file that never opened is skipped, and one that fails mid-decode keeps the frames already decoded (the warning says how many). The index is still saved with everything that worked. A broken file given as the only `PATH` still fails with a clear error.
 
 ## Remote videos (http/https)
 
