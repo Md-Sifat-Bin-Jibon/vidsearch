@@ -1,4 +1,4 @@
-from typing import List
+from typing import List, Optional
 
 import numpy as np
 
@@ -9,8 +9,8 @@ from .base import Encoder
 
 @register_encoder("siglip")
 class SigLIPEncoder(Encoder):
-    def __init__(self, model: str = "ViT-B-16-SigLIP", pretrained: str = "webli", device: str = None,
-                 cache_dir: str = None):
+    def __init__(self, model: str = "ViT-B-16-SigLIP", pretrained: str = "webli", device: Optional[str] = None,
+                 cache_dir: Optional[str] = None):
         import open_clip
         import torch
 

@@ -12,7 +12,7 @@ class EasyOCRReader(OCR):
     """On-screen text with EasyOCR. Install: pip install "vidsearch[ocr]"."""
 
     def __init__(self, languages: Optional[Sequence[str]] = None, gpu: bool = False, min_conf: float = 0.4,
-                 cache_dir: str = None):
+                 cache_dir: Optional[str] = None):
         try:
             import easyocr
         except ImportError as e:

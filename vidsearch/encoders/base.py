@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import List
+from typing import List, Optional
 
 import numpy as np
 from PIL import Image
@@ -8,7 +8,7 @@ from PIL import Image
 class Encoder(ABC):
     """Maps images and text into the same L2-normalized vector space."""
 
-    dim: int
+    dim: Optional[int]  # set by the first encode call
 
     @abstractmethod
     def encode_images(self, images: List[Image.Image]) -> np.ndarray:

@@ -18,13 +18,14 @@ Read this before opening a PR.
 ```bash
 pip install -e ".[dev,faiss]"
 ruff check .
+mypy
 pytest
 ```
 
 ## Golden rules
 1. **Add, don't rewrite.** New features go in as plugins. Do not change `core.py` or base interfaces unless the issue asks for it.
 2. **One PR = one change.** Small, focused PRs get merged fast.
-3. **Every PR passes CI**: `ruff check .` and `pytest` must be green.
+3. **Every PR passes CI**: `ruff check .`, `mypy` and `pytest` must be green.
 4. **Every new plugin has a test** in `tests/` that runs offline (mock the model if needed).
 5. **No breaking changes** to the CLI or the `VidSearch` Python API without discussion in an issue first.
 
@@ -77,7 +78,7 @@ Then import it in `vidsearch/indexes/__init__.py`, add `chroma = ["chromadb"]` t
 | PR body | What changed, why, how you tested it |
 
 ## Notes for AI coding agents
-- Run `ruff check .` and `pytest` before proposing changes.
+- Run `ruff check .`, `mypy` and `pytest` before proposing changes.
 - Do not add model weights, videos, or large files to the repo.
 - Do not modify `LICENSE`, `CODE_OF_CONDUCT.md`, or CI workflows unless asked.
 - Keep diffs minimal and focused on the issue.

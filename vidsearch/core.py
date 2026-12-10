@@ -56,7 +56,7 @@ def merge_hits(hits, window: float = 3.0):
     """Collapse hits from the same video within `window` seconds; keep best score."""
     if window < 0:
         raise ValueError(f"window must be >= 0, got {window}")
-    out = []
+    out: list = []
     for score, meta in sorted(hits, key=lambda h: -h[0]):
         if any(o["video"] == meta["video"] and abs(o["t"] - meta["t"]) <= window for _, o in out):
             continue
@@ -119,7 +119,7 @@ class VidSearch:
         self.ocr_every = ocr_every
         self.screen_text = TranscriptIndex(source="screen", file="screen_text.json")
         # path -> {"size", "mtime"} of every video fully indexed so far (issue #20)
-        self.videos = {}
+        self.videos: dict = {}
 
     # ---- indexing ----
     def add_video(self, path: str, verbose=True) -> int:
@@ -188,7 +188,9 @@ class VidSearch:
         except OSError:
             return False
         rec = self.videos.get(os.path.abspath(path))
-        return bool(rec) and rec.get("size") == st.st_size and rec.get("mtime") == st.st_mtime
+        if not rec:
+            return False
+        return rec.get("size") == st.st_size and rec.get("mtime") == st.st_mtime
 
     @staticmethod
     def _index_count(index) -> Optional[int]:
@@ -375,16 +377,16 @@ class VidSearch:
                         except (SystemExit, Exception) as e:
                             errors[current] = e
                     if current in errors:
-                        e = errors[current]
+                        failure = errors[current]
                         kept = encoded_count.get(current, 0)
                         if kept:
                             print(
                                 f"{os.path.basename(current)}: interrupted after {kept} frame(s) were "
-                                f"indexed (kept in the index): {e}",
+                                f"indexed (kept in the index): {failure}",
                                 file=sys.stderr,
                             )
                         else:
-                            print(f"skipped {os.path.basename(current)}: {e}", file=sys.stderr)
+                            print(f"skipped {os.path.basename(current)}: {failure}", file=sys.stderr)
                         failed.append(current)
                     else:
                         print(f"indexed {encoded_count.get(current, 0)} frames from {current}")
