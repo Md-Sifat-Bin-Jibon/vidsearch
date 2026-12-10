@@ -1,9 +1,12 @@
-"""Keyword index over transcript segments. Pure Python, no extra dependencies."""
+"""Keyword index over transcript segments, with optional per-segment embeddings for
+semantic matching (issue #51). Embeddings ride on numpy, already a core dependency."""
 import json
 import os
 import re
 import unicodedata
-from typing import List, Tuple
+from typing import List, Optional, Tuple
+
+import numpy as np
 
 # Splits on whitespace and punctuation, keeping letters of any script (incl. Bangla combining marks).
 _SPLIT = re.compile(r"[\s.,!?;:\"'()\[\]{}<>/\\|`~@#$%^&*+=_\-…।]+")
@@ -66,12 +69,45 @@ class TranscriptIndex:
     def __init__(self, source: str = "speech", file: str = FILE):
         self.source, self.file = source, file
         self.segments: List[dict] = []
+        # (N, dim) float32 embeddings aligned with self.segments (row i <-> segments[i]),
+        # or None when the index was built without embeddings; searches then fall back
+        # to keyword-only, so indexes saved before this feature keep working unchanged.
+        self.vecs: Optional[np.ndarray] = None
 
     def __len__(self):
         return len(self.segments)
 
+    @property
+    def vec_file(self) -> str:
+        return os.path.splitext(self.file)[0] + "_vecs.npy"
+
+    def extend_vecs(self, vecs) -> None:
+        """Append embeddings for the segments just added, keeping row alignment.
+
+        If earlier segments have no embeddings (indexed before this feature), zero
+        rows pad the front so row i still belongs to segments[i]; a zero row scores
+        0.0 against every query and never surfaces semantically.
+        """
+        v = np.asarray(vecs, dtype="float32")
+        if self.vecs is None and len(self.segments) > len(v):
+            pad = np.zeros((len(self.segments) - len(v), v.shape[1]), dtype="float32")
+            v = np.vstack([pad, v])
+        self.vecs = v if self.vecs is None else np.vstack([self.vecs, v])
+
     def add(self, video: str, start: float, end: float, text: str) -> None:
         self.segments.append({"video": video, "t": start, "end": end, "text": text})
+
+    def semantic_search(self, qvec, k: int) -> List[Tuple[float, dict]]:
+        """Score = cosine between the query embedding and each segment embedding.
+
+        `qvec` must be L2-normalized (the embedder returns normalized rows), so the
+        dot product is the cosine; stored rows are normalized the same way.
+        """
+        if self.vecs is None:
+            return []
+        scores = self.vecs @ np.asarray(qvec, dtype="float32").reshape(-1)
+        top = np.argsort(-scores)[:k]
+        return [(float(scores[i]), {**self.segments[i], "source": self.source}) for i in top]
 
     def search(self, query: str, k: int) -> List[Tuple[float, dict]]:
         """Score = share of query words found in the segment, +0.25 bonus for the exact phrase (max 1.0)."""
@@ -94,6 +130,8 @@ class TranscriptIndex:
     def save(self, path: str) -> None:
         with open(os.path.join(path, self.file), "w", encoding="utf-8") as f:
             json.dump({"segments": self.segments}, f, ensure_ascii=False)
+        if self.vecs is not None:
+            np.save(os.path.join(path, self.vec_file), self.vecs)
 
     @classmethod
     def load(cls, path: str, source: str = "speech", file: str = FILE) -> "TranscriptIndex":
@@ -102,4 +140,10 @@ class TranscriptIndex:
         if os.path.exists(fp):
             with open(fp, encoding="utf-8") as f:
                 obj.segments = json.load(f)["segments"]
+        vf = os.path.join(path, obj.vec_file)
+        if os.path.exists(vf):
+            vecs = np.load(vf)
+            if vecs.ndim != 2 or len(vecs) != len(obj.segments):
+                raise ValueError(f"{obj.vec_file} does not hold one embedding per segment")
+            obj.vecs = vecs.astype("float32")
         return obj
