@@ -170,6 +170,10 @@ def main(argv=None):
         tkw = {k: v for k, v in {"model": a.whisper_model, "language": a.language}.items() if v}
         if a.workers < 1:
             raise SystemExit(f"--workers must be >= 1, got {a.workers}")
+        if a.batch_size < 1:
+            raise SystemExit(f"--batch-size must be >= 1, got {a.batch_size}")
+        if a.fp16:
+            kw["fp16"] = True
         existing = os.path.join(a.out, "config.json")
         incremental = a.incremental or a.resume
         if incremental and os.path.exists(existing):
@@ -182,18 +186,24 @@ def main(argv=None):
                 vs.ocr = get(OCRS, "easyocr", **{"languages": a.ocr_langs.split(",")})
                 vs.ocr_every = a.ocr_every
         else:
-            vs = VidSearch(
-                encoder=a.encoder,
-                index=a.index,
-                fps=a.fps,
-                extractor=a.extractor,
-                encoder_kw=kw,
-                transcriber="whisper" if a.transcribe else None,
-                transcriber_kw=tkw,
-                ocr="easyocr" if a.ocr else None,
-                ocr_kw={"languages": a.ocr_langs.split(",")},
-                ocr_every=a.ocr_every,
-            )
+            try:
+                vs = VidSearch(
+                    encoder=a.encoder,
+                    index=a.index,
+                    fps=a.fps,
+                    extractor=a.extractor,
+                    batch_size=a.batch_size,
+                    encoder_kw=kw,
+                    transcriber="whisper" if a.transcribe else None,
+                    transcriber_kw=tkw,
+                    ocr="easyocr" if a.ocr else None,
+                    ocr_kw={"languages": a.ocr_langs.split(",")},
+                    ocr_every=a.ocr_every,
+                )
+            except TypeError:
+                if a.fp16:
+                    raise SystemExit(f"encoder '{a.encoder}' does not support --fp16") from None
+                raise
         vs.add_path(a.path, workers=a.workers, incremental=incremental, save_to=a.out if a.resume else None)
         vs.save(a.out)
         print(f"saved index to {a.out}")
