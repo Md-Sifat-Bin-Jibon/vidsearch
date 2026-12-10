@@ -18,6 +18,16 @@ from .transcript import TranscriptIndex, tokenize
 
 VIDEO_EXT = {".avi", ".flv", ".m4v", ".mkv", ".mov", ".mp4", ".mpeg", ".mpg", ".ts", ".webm", ".wmv"}
 
+
+def video_files(folder: str) -> List[str]:
+    """Absolute paths of the videos under `folder` (recursive), files sorted by name within each directory."""
+    out = []
+    for root, _, files in os.walk(folder):
+        for f in sorted(files):
+            if os.path.splitext(f)[1].lower() in VIDEO_EXT:
+                out.append(os.path.abspath(os.path.join(root, f)))
+    return out
+
 # Schema version of the saved index (config.json). Bump when the on-disk format
 # changes and add a migration step in load() for every older version.
 FORMAT_VERSION = 1
@@ -246,6 +256,22 @@ class VidSearch:
     def add_path(self, path: str, workers: int = 1, incremental: bool = False, save_to: Optional[str] = None) -> int:
         """Index a video file or a folder of videos.
 
+        A folder is indexed with `add_videos` (see there for `workers`,
+        `incremental` and `save_to`). A single file that cannot be opened fails
+        with a clear error instead of being skipped.
+        """
+        if os.path.isdir(path):
+            return self.add_videos(video_files(path), workers=workers, incremental=incremental, save_to=save_to)
+        if incremental and self._already_indexed(path):
+            print(f"skipping {os.path.basename(path)} (already indexed, unchanged)")
+            return 0
+        return self.add_video(path)
+
+    def add_videos(
+        self, paths: List[str], workers: int = 1, incremental: bool = False, save_to: Optional[str] = None
+    ) -> int:
+        """Index a list of video files in order, the way a folder is indexed. Returns the number of frames added.
+
         With `incremental=True`, videos that are already in the manifest with the
         same size and mtime are skipped, so re-running on a folder only indexes
         files that are new or have changed.
@@ -254,60 +280,53 @@ class VidSearch:
         that path after every successfully indexed video, so an interrupted run
         only loses the file that was being processed.
 
-        When indexing a folder, a file that cannot be fully indexed is reported on
-        stderr instead of aborting the whole run, so one broken download can no
-        longer discard the work already done on the other files. Frames decoded
-        before the failure stay in the index (they are valid data); the warning
-        says exactly how many were kept when the backend can count them.
+        A file that cannot be fully indexed is reported on stderr instead of
+        aborting the whole run, so one broken download can no longer discard the
+        work already done on the other files. Frames decoded before the failure
+        stay in the index (they are valid data); the warning says exactly how
+        many were kept when the backend can count them.
 
         With `workers >= 2`, frames are decoded for several videos in parallel
         (worker processes) while the encoder runs in this process; batches are
-        encoded in folder order, so the saved index is identical to the serial run.
+        encoded in list order, so the saved index is identical to the serial run.
         """
-        if os.path.isdir(path):
-            videos = []
-            for root, _, files in os.walk(path):
-                for f in sorted(files):
-                    if os.path.splitext(f)[1].lower() in VIDEO_EXT:
-                        fp = os.path.abspath(os.path.join(root, f))
-                        if incremental and self._already_indexed(fp):
-                            print(f"skipping {f} (already indexed, unchanged)")
-                            continue
-                        videos.append(fp)
-            if workers > 1 and len(videos) > 1:
-                return self._add_videos_parallel(videos, workers, save_to)
-            total, failed = 0, []
-            for fp in videos:
-                before = self._index_count(getattr(self, "index", None))
-                try:
-                    total += self.add_video(fp)
-                    if save_to is not None:
-                        self.save(save_to)  # checkpoint so an interrupted run only loses this file
-                except (SystemExit, Exception) as e:
-                    failed.append(fp)
-                    kept = None
-                    if before is not None:
-                        after = self._index_count(self.index)
-                        if after is not None:
-                            kept = after - before
-                    if kept:
-                        print(
-                            f"{os.path.basename(fp)}: interrupted after {kept} frame(s) were indexed "
-                            f"(kept in the index): {e}",
-                            file=sys.stderr,
-                        )
-                    else:
-                        print(f"skipped {os.path.basename(fp)}: {e}", file=sys.stderr)
-            if failed:
-                print(
-                    f"{len(failed)} file(s) could not be fully indexed; everything else was saved",
-                    file=sys.stderr,
-                )
-            return total
-        if incremental and self._already_indexed(path):
-            print(f"skipping {os.path.basename(path)} (already indexed, unchanged)")
-            return 0
-        return self.add_video(path)
+        videos = []
+        for p in paths:
+            fp = os.path.abspath(p)
+            if incremental and self._already_indexed(fp):
+                print(f"skipping {os.path.basename(fp)} (already indexed, unchanged)")
+                continue
+            videos.append(fp)
+        if workers > 1 and len(videos) > 1:
+            return self._add_videos_parallel(videos, workers, save_to)
+        total, failed = 0, []
+        for fp in videos:
+            before = self._index_count(getattr(self, "index", None))
+            try:
+                total += self.add_video(fp)
+                if save_to is not None:
+                    self.save(save_to)  # checkpoint so an interrupted run only loses this file
+            except (SystemExit, Exception) as e:
+                failed.append(fp)
+                kept = None
+                if before is not None:
+                    after = self._index_count(self.index)
+                    if after is not None:
+                        kept = after - before
+                if kept:
+                    print(
+                        f"{os.path.basename(fp)}: interrupted after {kept} frame(s) were indexed "
+                        f"(kept in the index): {e}",
+                        file=sys.stderr,
+                    )
+                else:
+                    print(f"skipped {os.path.basename(fp)}: {e}", file=sys.stderr)
+        if failed:
+            print(
+                f"{len(failed)} file(s) could not be fully indexed; everything else was saved",
+                file=sys.stderr,
+            )
+        return total
 
     def _add_videos_parallel(self, videos: List[str], workers: int, save_to: Optional[str] = None) -> int:
         """Decode several videos in worker processes; encode here, in folder order.
