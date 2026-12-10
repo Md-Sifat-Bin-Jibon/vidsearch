@@ -13,6 +13,7 @@ dependencies = ["numpy", "pillow", "opencv-python", "torch", "open_clip_torch", 
 
 [project.optional-dependencies]
 pyav = ["av>=13"]
+scene = ["scenedetect>=0.6"]
 faiss = ["faiss-cpu"]
 chroma = ["chromadb"]
 lancedb = ["lancedb"]

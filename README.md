@@ -82,7 +82,7 @@ query ─► SigLIP text vector ────────────────
 |---|---|---|
 | Encoder | `siglip` | `vidsearch/encoders/` |
 | Index | `numpy`, `faiss`, `chroma`, `lancedb` | `vidsearch/indexes/` |
-| Extractor | `fixed_fps`, `pyav`, `keyframes` | `vidsearch/extractors/` |
+| Extractor | `fixed_fps`, `pyav`, `keyframes`, `scene` | `vidsearch/extractors/` |
 
 For sparse sampling, install `pip install ".[pyav]"` and run
 `vidsearch index video.mp4 --extractor pyav --fps 1`. Samples use the first frame
@@ -95,8 +95,15 @@ keyframes (I-frames) and skips every other frame, so extraction is much faster. 
 keyframes are kept per second; a video with sparse keyframes yields fewer frames, so short moments between
 keyframes can be missed.
 
+For edited videos such as slide lectures, trailers or vlogs, install `pip install ".[scene]"` and run
+`vidsearch index video.mp4 --extractor scene`. It finds cuts with PySceneDetect and keeps one frame (the middle
+one) per scene, so a talk with 40 slides gives about 40 frames instead of one per second. A video without cuts
+still gives one frame. `--fps` caps how close kept frames can be, which thins out fast montages. Gradual fades
+and cuts between shots of very similar brightness and colour may not be detected, and a long scene is
+represented by a single frame.
+
 ## 🗺️ Roadmap
-- [ ] Scene-change frame extraction
+- [x] Scene-change frame extraction
 - [x] Whisper transcript search (hybrid)
 - [x] Gradio web UI + Hugging Face Space
 - [ ] YouTube URL source

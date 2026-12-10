@@ -13,6 +13,7 @@ from . import __version__
 # Add a line here when a new extra is added.
 EXTRAS = {
     "pyav": "av",
+    "scene": "scenedetect",
     "faiss": "faiss",
     "chroma": "chromadb",
     "speech": "faster_whisper",
