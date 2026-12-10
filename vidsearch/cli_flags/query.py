@@ -7,6 +7,8 @@ ORDER = 70
 def register(index, search) -> None:
     search.add_argument("-k", type=int, default=5)
     search.add_argument("--mode", default="auto", choices=["auto", "visual", "speech", "text", "hybrid"])
+    search.add_argument("--scoring", default="keyword", choices=["keyword", "bm25"],
+                        help="ranking for speech / on-screen text: keyword (share of query words) or bm25")
     search.add_argument("--sort", default="score", choices=["score", "time"],
                         help="sort results by score (default) or time (chronological)")
     search.add_argument("--video", dest="videos", action="append", metavar="NAME_OR_GLOB",

@@ -445,13 +445,17 @@ class VidSearch:
         return total
 
     # ---- search ----
-    def _ranked_search(self, sources, k, videos, window, t_min, t_max, sort, top_per_video, hybrid=False):
+    def _ranked_search(self, sources, k, videos, window, t_min, t_max, sort, top_per_video, hybrid=False,
+                       scoring="keyword"):
         fetch = k * 20 if videos else k * 5
         while True:
             hits = []
             unseen_scores = []
             for index, query in sources:
-                batch = index.search(query, fetch)
+                if isinstance(index, TranscriptIndex):
+                    batch = index.search(query, fetch, scoring=scoring)
+                else:
+                    batch = index.search(query, fetch)
                 tail = batch[-1][0] if batch and len(batch) == fetch else None
                 if videos:
                     batch = [h for h in batch if match_video(h[1]["video"], videos)]
@@ -488,16 +492,21 @@ class VidSearch:
 
     def search(self, query: str, k: int = 5, mode: str = "auto", videos: Optional[List[str]] = None,
                window: float = 3.0, t_min: Optional[float] = None, t_max: Optional[float] = None,
-               sort: str = "score", top_per_video: Optional[int] = None) -> List[dict]:
+               sort: str = "score", top_per_video: Optional[int] = None,
+               scoring: str = "keyword") -> List[dict]:
         """mode: visual, speech, text (on-screen), hybrid, or auto (hybrid if any text index exists).
         videos: optional name/glob patterns; only hits from matching videos are returned.
         window: hits from the same video within `window` seconds are merged (best score kept).
         t_min/t_max: optional seconds; only hits overlapping that time span are returned.
         top_per_video: optional maximum number of hits from each video.
         sort: 'score' (default, best matches first) or 'time' (the top-k merged hits
-        in chronological order by timestamp, then video name)."""
+        in chronological order by timestamp, then video name).
+        scoring: how speech / on-screen text hits are ranked - "keyword" (share of query
+        words) or "bm25" (Okapi BM25; rare terms and short segments rank higher)."""
         if sort not in ("score", "time"):
             raise ValueError(f"Unknown sort '{sort}'. Use score or time.")
+        if scoring not in ("keyword", "bm25"):
+            raise ValueError(f"Unknown scoring '{scoring}'. Use keyword or bm25.")
         if mode == "auto":
             mode = "hybrid" if len(self.transcript) or len(self.screen_text) else "visual"
         if mode not in ("visual", "speech", "text", "hybrid"):
@@ -514,7 +523,7 @@ class VidSearch:
         if mode in ("text", "hybrid"):
             sources.append((self.screen_text, query))
         return self._ranked_search(sources, k, videos, window, t_min, t_max, sort, top_per_video,
-                                   hybrid=mode == "hybrid")
+                                   hybrid=mode == "hybrid", scoring=scoring)
 
     def search_image(self, path: str, k: int = 5, videos: Optional[List[str]] = None,
                      window: float = 3.0, t_min: Optional[float] = None, t_max: Optional[float] = None,
