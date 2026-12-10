@@ -9,10 +9,15 @@ os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
 os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 
 from . import doctor
+from .cli_flags import _shared, register_all
 from .core import VidSearch, fmt_ts
 from .export import ensure_ffmpeg, export_clips, write_csv, write_srt
-from .registry import ENCODERS, EXTRACTORS, INDEXES, OCRS, TRANSCRIBERS, get
+from .registry import OCRS, TRANSCRIBERS, get
 from .report import write_html_report
+
+# Kept importable from this module: tests and third-party code use vidsearch.cli._parse_time / _offer.
+_offer = _shared.offer
+_parse_time = _shared.parse_time
 
 
 def _use_utf8_output() -> None:
@@ -25,10 +30,6 @@ def _use_utf8_output() -> None:
         if encoding != "utf8" and hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
 
-
-def _offer(names):
-    """Return a tab-completion callback that offers ``names`` (read when completing, so plugins are included)."""
-    return lambda **_: sorted(names)
 
 
 def _enable_completion(parser: argparse.ArgumentParser) -> None:
@@ -74,21 +75,6 @@ def _print_results(res, as_json: bool, links: bool = True):
             file=sys.stderr,
         )
 
-
-def _parse_time(value: str) -> float:
-    """Accept seconds ('90.5'), mm:ss ('1:30') or hh:mm:ss ('1:02:05')."""
-    parts = value.split(":")
-    if len(parts) > 3:
-        raise argparse.ArgumentTypeError(f"invalid time '{value}': use seconds, mm:ss or hh:mm:ss")
-    try:
-        nums = [float(p) for p in parts]
-    except ValueError:
-        raise argparse.ArgumentTypeError(f"invalid time '{value}': use seconds, mm:ss or hh:mm:ss") from None
-    if any(n < 0 for n in nums):
-        raise argparse.ArgumentTypeError(f"invalid time '{value}': times cannot be negative")
-    h = nums[0] if len(nums) == 3 else 0.0
-    m = nums[-2] if len(nums) >= 2 else 0.0
-    return h * 3600 + m * 60 + nums[-1]
 
 
 def _export(res, out_dir):
@@ -167,60 +153,8 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
 
     i = sub.add_parser("index", help="Index a video file or folder")
-    i.add_argument("path")
-    i.add_argument("-o", "--out", default=".vidsearch")
-    i.add_argument("--encoder", default="siglip").completer = _offer(ENCODERS)
-    device = i.add_argument("--device", help="device for the encoder: cpu | cuda | mps (default: auto-detect)")
-    device.completer = _offer(["cpu", "cuda", "mps"])
-    i.add_argument("--index", default="numpy", help="numpy | faiss | chroma").completer = _offer(INDEXES)
-    i.add_argument("--model", help="open_clip model name, e.g. ViT-SO400M-14-SigLIP-384 (more accurate, bigger)")
-    i.add_argument("--pretrained", help="open_clip pretrained tag, e.g. webli")
-    extractor = i.add_argument("--extractor", default="fixed_fps", help="fixed_fps | pyav | keyframes")
-    extractor.completer = _offer(EXTRACTORS)
-    i.add_argument("--workers", type=int, default=1, metavar="N",
-                   help="decode several videos in parallel (default: 1 = serial)")
-    i.add_argument("--fps", type=float, default=1.0)
-    i.add_argument("--transcribe", action="store_true", help="also index speech with Whisper (needs vidsearch[speech])")
-    whisper = i.add_argument("--whisper-model", default="base", help="tiny | base | small | medium | large-v3")
-    whisper.completer = _offer(["tiny", "base", "small", "medium", "large-v3"])
-    i.add_argument("--language", help="force speech language, e.g. en, bn (default: auto-detect)")
-    i.add_argument("--ocr", action="store_true", help="also index on-screen text with EasyOCR (needs vidsearch[ocr])")
-    i.add_argument("--ocr-langs", default="en", help="comma-separated EasyOCR languages, e.g. en,bn")
-    i.add_argument("--ocr-every", type=float, default=2.0, help="seconds between OCR'd frames")
-    i.add_argument("--incremental", action="store_true",
-                   help="if an index already exists in --out, load it and skip videos that are "
-                        "already indexed and unchanged (new/changed files are appended)")
-    i.add_argument("--resume", action="store_true",
-                   help="continue an interrupted run: like --incremental, plus the index is "
-                        "written back to --out after every video so a killed run only loses "
-                        "the file that was being processed")
-    i.add_argument("--cache-dir", help="where model downloads are stored (default: VIDSEARCH_CACHE or library cache)")
-
     s = sub.add_parser("search", help="Search an existing index")
-    s.add_argument("query", nargs="?")
-    s.add_argument("--image", help="image file to search with instead of a text query")
-    s.add_argument("--db", default=".vidsearch")
-    s.add_argument("-k", type=int, default=5)
-    s.add_argument("--json", action="store_true")
-    s.add_argument("--html", help="write an HTML report with thumbnails to this path")
-    s.add_argument("--mode", default="auto", choices=["auto", "visual", "speech", "text", "hybrid"])
-    s.add_argument("--sort", default="score", choices=["score", "time"],
-                   help="sort results by score (default) or time (chronological)")
-    s.add_argument("--video", dest="videos", action="append", metavar="NAME_OR_GLOB",
-                   help="restrict results to matching videos, e.g. --video lecture1.mp4 or --video 'lecture*' (repeat)")
-    s.add_argument("--top-per-video", type=int, metavar="N", help="return at most N hits per video")
-    s.add_argument("--window", type=float, default=3.0, metavar="SECONDS",
-                   help="merge hits from the same video within SECONDS (default: 3)")
-    s.add_argument("--from", dest="t_from", type=_parse_time, metavar="TIME",
-                   help="only show hits at/after TIME, e.g. 90 or 1:30")
-    s.add_argument("--to", dest="t_to", type=_parse_time, metavar="TIME",
-                   help="only show hits at/before TIME, e.g. 300 or 5:00")
-    s.add_argument("--export", metavar="DIR", help="cut a +/-3s clip around each hit into DIR (needs ffmpeg)")
-    s.add_argument("--no-links", action="store_true",
-                   help="do not print clickable file links in terminal output")
-    s.add_argument("--csv", metavar="PATH", help="also write the results as CSV to this path")
-    s.add_argument("--srt", metavar="PATH", help="also write the results as SRT chapter entries to this path")
-    s.add_argument("--cache-dir", help="where model downloads are stored (default: VIDSEARCH_CACHE or library cache)")
+    register_all(i, s)
 
     n = sub.add_parser("info", help="Show what an existing index contains")
     n.add_argument("--db", default=".vidsearch")

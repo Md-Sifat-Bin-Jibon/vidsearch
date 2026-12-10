@@ -11,7 +11,8 @@ Read this before opening a PR.
 | `vidsearch/encoders/` | Image/text embedding models (e.g. SigLIP) |
 | `vidsearch/indexes/` | Vector stores (numpy, faiss, …) |
 | `vidsearch/extractors/` | Frame sampling strategies |
-| `vidsearch/cli.py` | Command-line interface |
+| `vidsearch/cli.py` | Command-line entry point: wiring and output, no flag definitions |
+| `vidsearch/cli_flags/` | One module per feature, each defining that feature's flags |
 | `tests/` | Pytest suite (must run without GPU or model downloads) |
 
 ## Setup
@@ -84,3 +85,27 @@ Then import it in `vidsearch/indexes/__init__.py`, add `chroma = ["chromadb"]` t
 
 ## Be kind
 Follow the [Code of Conduct](CODE_OF_CONDUCT.md). Review comments are about the code, never the person.
+
+## Adding a command-line flag
+
+Flags are **not** defined in `cli.py`. Each feature owns a module in `vidsearch/cli_flags/`:
+
+```python
+# vidsearch/cli_flags/myfeature.py
+ORDER = 55  # where the flags appear in --help
+
+def register(index, search) -> None:
+    search.add_argument("--my-flag", help="...")
+```
+
+`register_all` discovers every module in the package and calls it in `ORDER` order, so a
+new flag means **one new or edited small file**, never a shared block. Two contributors
+adding unrelated flags at the same time no longer conflict.
+
+Rules:
+
+- Put the flag in the module it belongs to; add a new module if none fits.
+- Document it on the matching page under `docs/cli/`, not in one big file.
+- Read the flag in `cli.py` only where the command is actually run.
+- `_shared.py` holds helpers used by several modules (`offer`, `parse_time`). Importing
+  from `vidsearch.cli` inside a flag module would be a circular import.
