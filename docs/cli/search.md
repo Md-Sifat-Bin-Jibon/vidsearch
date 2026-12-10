@@ -13,6 +13,7 @@ vidsearch search [QUERY] [--db INDEX] [-k RESULTS] [--mode MODE] [--json]
 - Repeat `--video NAME_OR_GLOB` to limit the set of searched videos. Quote wildcard values to prevent your shell from expanding them.
 - `--top-per-video N` returns at most N hits per video, so one long video cannot fill every result slot.
 - Use `--from TIME` and `--to TIME` to restrict results to a time span. `TIME` accepts seconds (`90.5`), `mm:ss` (`1:30`) or `hh:mm:ss` (`1:02:05`). Speech and on-screen text hits are kept when they overlap the span.
+- OCR and Whisper transcripts are not perfect. Pass `--fuzzy` so a query word with no exact match still counts when it appears in the recognized text within an edit distance of 2 (e.g. `Fortite` still matches `Fortnite`); words shorter than 4 characters are exempt to avoid noise.
 
 ## Ordering and merging
 
