@@ -19,7 +19,7 @@ lancedb = ["lancedb"]
 speech = ["faster-whisper"]
 ocr = ["easyocr"]
 completion = ["argcomplete>=3"]
-dev = ["pytest", "pytest-cov", "ruff"]
+dev = ["pytest", "pytest-cov", "ruff", "mypy"]
 app = ["gradio==6.32.0"]
 
 [project.scripts]
@@ -34,3 +34,10 @@ target-version = "py39"
 
 [tool.ruff.lint]
 select = ["E", "F", "I"]
+
+[tool.mypy]
+files = ["vidsearch"]
+# mypy 2.x can no longer target Python 3.9; the 3.9 test jobs and ruff (target py39) still guard older syntax.
+python_version = "3.10"
+# torch, open_clip, faiss, chromadb, easyocr and the like are optional and mostly untyped.
+ignore_missing_imports = true

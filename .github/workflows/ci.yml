@@ -10,6 +10,16 @@ jobs:
       - run: pip install ruff
       - run: ruff check .
 
+  types:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      # Light deps only, like the test jobs: optional packages (torch, faiss, ...) are treated as untyped.
+      - run: pip install mypy numpy pillow
+      - run: mypy
+
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}

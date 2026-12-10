@@ -108,17 +108,18 @@ def _disk_usage(path: str) -> int:
 
 
 def _human_bytes(n: float) -> str:
-    for unit in ("B", "KB", "MB", "GB", "TB"):
-        if n < 1024 or unit == "TB":
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024:
             return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
         n /= 1024.0
+    return f"{n:.1f} TB"
 
 
 def _show_info(db: str):
     """Print a one-screen summary of what a saved index contains."""
     vs = VidSearch.load(db, load_encoder=False)  # metadata only: no model download, runs instantly
     metas = _index_metas(vs.index)
-    by_video = {}
+    by_video: dict = {}
     for m in metas:
         v = by_video.setdefault(m["video"], {"frames": 0, "t_min": m["t"], "t_max": m["t"]})
         v["frames"] += 1
