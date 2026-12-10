@@ -299,7 +299,7 @@ def test_cli_workers_flag_reaches_add_path(monkeypatch):
         def __init__(self, **kwargs):
             pass
 
-        def add_path(self, path, workers=1):
+        def add_path(self, path, workers=1, incremental=False, save_to=None):
             seen["workers"] = workers
 
         def save(self, out):

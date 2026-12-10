@@ -2,6 +2,7 @@ from typing import Optional, Sequence
 
 import numpy as np
 
+from ..cache import cache_dir as _cache_dir
 from ..registry import register_ocr
 from .base import OCR
 
@@ -10,12 +11,14 @@ from .base import OCR
 class EasyOCRReader(OCR):
     """On-screen text with EasyOCR. Install: pip install "vidsearch[ocr]"."""
 
-    def __init__(self, languages: Optional[Sequence[str]] = None, gpu: bool = False, min_conf: float = 0.4):
+    def __init__(self, languages: Optional[Sequence[str]] = None, gpu: bool = False, min_conf: float = 0.4,
+                 cache_dir: str = None):
         try:
             import easyocr
         except ImportError as e:
             raise SystemExit('On-screen text search needs EasyOCR: pip install "vidsearch[ocr]"') from e
-        self.reader = easyocr.Reader(list(languages or ["en"]), gpu=gpu, verbose=False)
+        self.reader = easyocr.Reader(list(languages or ["en"]), gpu=gpu, verbose=False,
+                                 model_storage_directory=_cache_dir("easyocr", cache_dir))
         self.min_conf = min_conf
 
     def read(self, image):

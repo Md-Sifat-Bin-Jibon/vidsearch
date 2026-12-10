@@ -10,6 +10,8 @@ os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 
 from . import doctor
 from .core import VidSearch, fmt_ts
+from .export import ensure_ffmpeg, export_clips
+from .registry import OCRS, TRANSCRIBERS, get
 from .export import ensure_ffmpeg, export_clips, write_csv, write_srt
 from .registry import ENCODERS, EXTRACTORS, INDEXES
 from .report import write_html_report
@@ -187,6 +189,14 @@ def main(argv=None):
     i.add_argument("--ocr", action="store_true", help="also index on-screen text with EasyOCR (needs vidsearch[ocr])")
     i.add_argument("--ocr-langs", default="en", help="comma-separated EasyOCR languages, e.g. en,bn")
     i.add_argument("--ocr-every", type=float, default=2.0, help="seconds between OCR'd frames")
+    i.add_argument("--incremental", action="store_true",
+                   help="if an index already exists in --out, load it and skip videos that are "
+                        "already indexed and unchanged (new/changed files are appended)")
+    i.add_argument("--resume", action="store_true",
+                   help="continue an interrupted run: like --incremental, plus the index is "
+                        "written back to --out after every video so a killed run only loses "
+                        "the file that was being processed")
+    i.add_argument("--cache-dir", help="where model downloads are stored (default: VIDSEARCH_CACHE or library cache)")
 
     s = sub.add_parser("search", help="Search an existing index")
     s.add_argument("query", nargs="?")
@@ -211,6 +221,7 @@ def main(argv=None):
                    help="do not print clickable file links in terminal output")
     s.add_argument("--csv", metavar="PATH", help="also write the results as CSV to this path")
     s.add_argument("--srt", metavar="PATH", help="also write the results as SRT chapter entries to this path")
+    s.add_argument("--cache-dir", help="where model downloads are stored (default: VIDSEARCH_CACHE or library cache)")
 
     n = sub.add_parser("info", help="Show what an existing index contains")
     n.add_argument("--db", default=".vidsearch")
@@ -219,24 +230,38 @@ def main(argv=None):
 
     _enable_completion(p)
     a = p.parse_args(argv)
+    if getattr(a, "cache_dir", None):
+        os.environ["VIDSEARCH_CACHE"] = a.cache_dir
     if a.cmd == "index":
         kw = {k: v for k, v in {"model": a.model, "pretrained": a.pretrained, "device": a.device}.items() if v}
         tkw = {k: v for k, v in {"model": a.whisper_model, "language": a.language}.items() if v}
         if a.workers < 1:
             raise SystemExit(f"--workers must be >= 1, got {a.workers}")
-        vs = VidSearch(
-            encoder=a.encoder,
-            index=a.index,
-            fps=a.fps,
-            extractor=a.extractor,
-            encoder_kw=kw,
-            transcriber="whisper" if a.transcribe else None,
-            transcriber_kw=tkw,
-            ocr="easyocr" if a.ocr else None,
-            ocr_kw={"languages": a.ocr_langs.split(",")},
-            ocr_every=a.ocr_every,
-        )
-        vs.add_path(a.path, workers=a.workers)
+        existing = os.path.join(a.out, "config.json")
+        incremental = a.incremental or a.resume
+        if incremental and os.path.exists(existing):
+            # Resume from the saved index so old vectors/transcripts/manifest survive:
+            # the saved encoder/extractor/fps settings are reused unchanged.
+            vs = VidSearch.load(a.out)
+            if a.transcribe:
+                vs.transcriber = get(TRANSCRIBERS, "whisper", **tkw)
+            if a.ocr:
+                vs.ocr = get(OCRS, "easyocr", **{"languages": a.ocr_langs.split(",")})
+                vs.ocr_every = a.ocr_every
+        else:
+            vs = VidSearch(
+                encoder=a.encoder,
+                index=a.index,
+                fps=a.fps,
+                extractor=a.extractor,
+                encoder_kw=kw,
+                transcriber="whisper" if a.transcribe else None,
+                transcriber_kw=tkw,
+                ocr="easyocr" if a.ocr else None,
+                ocr_kw={"languages": a.ocr_langs.split(",")},
+                ocr_every=a.ocr_every,
+            )
+        vs.add_path(a.path, workers=a.workers, incremental=incremental, save_to=a.out if a.resume else None)
         vs.save(a.out)
         print(f"saved index to {a.out}")
     elif a.cmd == "info":

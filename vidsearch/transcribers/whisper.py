@@ -2,6 +2,7 @@ from typing import Optional
 
 import numpy as np
 
+from ..cache import cache_dir as _cache_dir
 from ..registry import register_transcriber
 from .base import Transcriber
 
@@ -10,13 +11,15 @@ from .base import Transcriber
 class WhisperTranscriber(Transcriber):
     """Speech-to-text with faster-whisper (CPU friendly). Install: pip install "vidsearch[speech]"."""
 
-    def __init__(self, model: str = "base", device: str = "auto", language: Optional[str] = None):
+    def __init__(self, model: str = "base", device: str = "auto", language: Optional[str] = None,
+                 cache_dir: str = None):
         try:
             from faster_whisper import WhisperModel
         except ImportError as e:
             raise SystemExit('Speech search needs faster-whisper: pip install "vidsearch[speech]"') from e
         compute = "int8" if device in ("auto", "cpu") else "float16"
-        self.model = WhisperModel(model, device=device, compute_type=compute)
+        self.model = WhisperModel(model, device=device, compute_type=compute,
+                                 download_root=_cache_dir("whisper", cache_dir))
         self.language = language
 
     def segments(self, path):

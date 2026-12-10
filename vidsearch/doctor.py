@@ -71,7 +71,10 @@ def extras_status() -> Dict[str, bool]:
 
 
 def hf_cache_dir() -> str:
-    """The Hugging Face hub cache folder, following huggingface_hub's environment variable rules."""
+    """The model cache folder: VIDSEARCH_CACHE if set, else the Hugging Face hub cache."""
+    vidsearch_cache = os.environ.get("VIDSEARCH_CACHE")
+    if vidsearch_cache:
+        return os.path.join(os.path.expanduser(vidsearch_cache), "open_clip")
     explicit = os.environ.get("HF_HUB_CACHE")
     if explicit:
         return os.path.expanduser(explicit)
