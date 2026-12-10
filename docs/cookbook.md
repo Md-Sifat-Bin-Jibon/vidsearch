@@ -1,6 +1,6 @@
 # Cookbook
 
-Short, copy-pasteable recipes for everyday VidSearch tasks. Every recipe uses only the documented [command-line reference](cli.md) and [Python API](api.md) surface, and works offline once the encoder model has been cached by a first run.
+Short, copy-pasteable recipes for everyday VidSearch tasks. Every recipe uses only the documented [command-line reference](cli/index.md) and [Python API](api.md) surface, and works offline once the encoder model has been cached by a first run.
 
 ## Index a folder of videos
 
@@ -134,6 +134,6 @@ Run it with `uvicorn app:app` and call `/search?q=gradient+descent`. VidSearch i
 ## See also
 
 - [Getting started](index.md) — installation and a first index/search loop
-- [Command-line reference](cli.md) — every flag in detail
+- [Command-line reference](cli/index.md) — every flag in detail
 - [Python API](api.md) — the full `VidSearch` class
 - [FAQ](faq.md) — GPU support, model size, offline use and privacy

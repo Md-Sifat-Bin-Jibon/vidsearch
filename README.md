@@ -26,6 +26,7 @@ vidsearch index ./my_videos --device cuda   # pin the encoder device: cpu | cuda
 vidsearch search "dog jumping into a pool"
 vidsearch search "dog jumping into a pool" --video 'beach*'   # restrict results to matching videos (name or glob, repeatable)
 vidsearch search "dog jumping into a pool" --from 1:30 --to 5:00   # restrict to a time span (seconds or mm:ss)
+vidsearch search "dog jumping into a pool" --top-per-video 2  # return at most two hits from each video
 vidsearch search "dog jumping into a pool" --export clips/   # save a +/-3s clip per hit (needs ffmpeg)
 vidsearch search --image photo.jpg        # find closest moments by image
 vidsearch search "dog" --html report.html # export results with thumbnails
@@ -33,7 +34,7 @@ vidsearch info                            # show what an index contains (encoder
 vidsearch doctor                          # check your setup (Python, torch, CUDA/MPS, ffmpeg, extras, model cache)
 ```
 > If `vidsearch` isn't found, use `python -m vidsearch` instead.
-> For tab completion in bash, zsh, fish or PowerShell, see [Shell completion](docs/cli.md#shell-completion).
+> For tab completion in bash, zsh, fish or PowerShell, see [Shell completion](docs/cli/completion.md).
 ```
     0:42  0.183  /videos/summer.mp4
     3:15  0.171  /videos/party.mp4

@@ -1,0 +1,15 @@
+"""How results are printed and what files they are written to."""
+
+ORDER = 80
+
+
+def register(index, search) -> None:
+    search.add_argument("--json", action="store_true")
+    search.add_argument("--html", help="write an HTML report with thumbnails to this path")
+    search.add_argument("--export", metavar="DIR",
+                        help="cut a +/-3s clip around each hit into DIR (needs ffmpeg)")
+    search.add_argument("--no-links", action="store_true",
+                        help="do not print clickable file links in terminal output")
+    search.add_argument("--csv", metavar="PATH", help="also write the results as CSV to this path")
+    search.add_argument("--srt", metavar="PATH",
+                        help="also write the results as SRT chapter entries to this path")

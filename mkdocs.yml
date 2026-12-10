@@ -7,7 +7,14 @@ exclude_docs: |
 nav:
   - Getting started: index.md
   - How it works: architecture.md
-  - Command-line reference: cli.md
+  - Command-line reference:
+      - Overview: cli/index.md
+      - Indexing: cli/indexing.md
+      - Speech and on-screen text: cli/speech-ocr.md
+      - Searching: cli/search.md
+      - Output: cli/output.md
+      - Inspect and diagnose: cli/inspect.md
+      - Shell completion: cli/completion.md
   - Python API: api.md
   - Cookbook: cookbook.md
   - Benchmarks: benchmarks.md
