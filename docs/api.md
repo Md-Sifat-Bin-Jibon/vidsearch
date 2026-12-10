@@ -1,12 +1,13 @@
 # Python API
 
-Import the public class with `from vidsearch import VidSearch`. Use `add_video` or `add_path` to populate the index, `search` or `search_image` to find matches, and `save` / `load` to keep the index between sessions.
+Import the public class with `from vidsearch import VidSearch`. Use `add_video`, `add_path` or `add_videos` (a list of files, e.g. from `vidsearch.sources.expand_inputs`) to populate the index, `search` or `search_image` to find matches, and `save` / `load` to keep the index between sessions.
 
 ::: vidsearch.core.VidSearch
     options:
       members:
         - add_video
         - add_path
+        - add_videos
         - search
         - search_image
         - save

@@ -22,6 +22,7 @@
 pip install git+https://github.com/Md-Sifat-Bin-Jibon/vidsearch
 # after the first PyPI release: pip install vidsearch
 vidsearch index ./my_videos          # file or folder
+vidsearch index "videos/**/*.mp4"   # glob patterns, several paths, or --from-list files.txt
 vidsearch index ./my_videos --device cuda   # pin the encoder device: cpu | cuda | mps (default: auto)
 vidsearch search "dog jumping into a pool"
 vidsearch search "dog jumping into a pool" --video 'beach*'   # restrict results to matching videos (name or glob, repeatable)
