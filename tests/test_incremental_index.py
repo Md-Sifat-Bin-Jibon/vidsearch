@@ -196,7 +196,7 @@ def _fake_vs_cls(calls, loaded):
         def __init__(self, **kwargs):
             calls["init"] = kwargs
 
-        def add_path(self, path, workers=1, incremental=False, save_to=None):
+        def add_path(self, path, workers=1, incremental=False, save_to=None, max_download_mb=2000):
             calls["incremental"] = incremental
 
         def save(self, path):
