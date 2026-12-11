@@ -78,7 +78,7 @@ def test_cli_resume_implies_incremental_and_checkpoints(monkeypatch, tmp_path):
         def __init__(self, **kwargs):
             calls["init"] = kwargs
 
-        def add_path(self, path, workers=1, incremental=False, save_to=None):
+        def add_path(self, path, workers=1, incremental=False, save_to=None, max_download_mb=2000):
             calls["add"] = {"path": path, "workers": workers, "incremental": incremental, "save_to": save_to}
 
         def save(self, out):
@@ -102,7 +102,7 @@ def test_cli_resume_loads_existing_index(monkeypatch, tmp_path):
             loaded["load_used"] = True
             return super().__new__(cls)  # skip __init__ so no fresh build is recorded
 
-        def add_path(self, path, workers=1, incremental=False, save_to=None):
+        def add_path(self, path, workers=1, incremental=False, save_to=None, max_download_mb=2000):
             pass
 
         def save(self, out):

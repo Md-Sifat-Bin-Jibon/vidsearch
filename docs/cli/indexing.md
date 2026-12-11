@@ -6,9 +6,15 @@ vidsearch index PATH [-o OUTPUT] [--fps FPS] [--index numpy|faiss|chroma|lancedb
 
 ## What gets indexed
 
-- `PATH` is a video file or an input directory. The default output is `.vidsearch`.
+- `PATH` is a video file, an input directory, or an `http://` / `https://` URL (see below). The default output is `.vidsearch`.
 - In a directory, files with these extensions are indexed (case-insensitive): `.avi`, `.flv`, `.m4v`, `.mkv`, `.mov`, `.mp4`, `.mpeg`, `.mpg`, `.ts`, `.webm`, `.wmv`.
 - In a folder, a file that cannot be fully indexed is reported on stderr instead of aborting the run: a file that never opened is skipped, and one that fails mid-decode keeps the frames already decoded (the warning says how many). The index is still saved with everything that worked. Naming a broken file directly still fails with a clear error.
+
+## Remote videos (http/https)
+
+- `vidsearch index https://example.com/video.mp4` streams the video to a temp file, indexes it through the normal pipeline, and deletes the temp file afterwards - even when the download or indexing fails. Only `http://` and `https://` URLs are supported; the URL (not the temp path) is what shows up in search results, `vidsearch info` and transcripts.
+- `--max-download-mb` caps how large a remote download may be (default 2000, `0` disables the cap). The server's `Content-Length` is checked before anything is downloaded, and bytes are counted while streaming, so a download that outgrows the cap is aborted with a clear error instead of filling the disk.
+- `--incremental` and `--resume` work with URLs too: a URL that was already fully indexed is skipped when the server still reports the same size for it, and re-downloaded when the remote file changed.
 
 ## Frames and encoders
 
