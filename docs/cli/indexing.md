@@ -8,6 +8,7 @@ vidsearch index PATH [-o OUTPUT] [--fps FPS] [--index numpy|faiss|chroma|lancedb
 
 - `PATH` is a video file or an input directory. The default output is `.vidsearch`.
 - In a directory, files with these extensions are indexed (case-insensitive): `.avi`, `.flv`, `.m4v`, `.mkv`, `.mov`, `.mp4`, `.mpeg`, `.mpg`, `.ts`, `.webm`, `.wmv`.
+- Repeat `--exclude GLOB` to skip matching videos while indexing a folder; patterns match the file name case-insensitively or the full path, e.g. `--exclude 'sample*' --exclude '*/raw/*'`.
 - In a folder, a file that cannot be fully indexed is reported on stderr instead of aborting the run: a file that never opened is skipped, and one that fails mid-decode keeps the frames already decoded (the warning says how many). The index is still saved with everything that worked. Naming a broken file directly still fails with a clear error.
 
 ## Frames and encoders

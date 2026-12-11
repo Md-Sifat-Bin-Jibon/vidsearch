@@ -243,8 +243,12 @@ class VidSearch:
         after = sum(1 for s in self.screen_text.segments if s["video"] == video)
         return {"words": words_removed, "segments": before - after}
 
-    def add_path(self, path: str, workers: int = 1, incremental: bool = False, save_to: Optional[str] = None) -> int:
+    def add_path(self, path: str, exclude: Optional[List[str]] = None, workers: int = 1,
+                 incremental: bool = False, save_to: Optional[str] = None) -> int:
         """Index a video file or a folder of videos.
+
+        `exclude` holds optional name/glob patterns (same matching as the search
+        --video filter); matching files are not indexed at all.
 
         With `incremental=True`, videos that are already in the manifest with the
         same size and mtime are skipped, so re-running on a folder only indexes
@@ -270,6 +274,8 @@ class VidSearch:
                 for f in sorted(files):
                     if os.path.splitext(f)[1].lower() in VIDEO_EXT:
                         fp = os.path.abspath(os.path.join(root, f))
+                        if exclude and match_video(fp, exclude):
+                            continue
                         if incremental and self._already_indexed(fp):
                             print(f"skipping {f} (already indexed, unchanged)")
                             continue
