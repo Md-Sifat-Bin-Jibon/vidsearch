@@ -123,6 +123,8 @@ The default encoder is SigLIP ViT-B-16, a few hundred MB as a checkpoint. It dow
 <summary><b>Does it work offline?</b></summary>
 
 Yes, after the first model download. Indexing and searching are local operations; the only network access is fetching the model checkpoint (and Whisper/EasyOCR models if you opt into `--transcribe`/`--ocr`), which is cached afterwards. There is no telemetry anywhere in the pipeline.
+
+Add `--offline` to `index` or `search` to guarantee it: VidSearch then sets `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1`, never contacts the network, and stops with a clear message if a model is not in the cache yet (run the command once online to download it).
 </details>
 
 <details>
