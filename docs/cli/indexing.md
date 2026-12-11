@@ -16,6 +16,13 @@ vidsearch index PATH [-o OUTPUT] [--fps FPS] [--index numpy|faiss|chroma|lancedb
 - `--max-download-mb` caps how large a remote download may be (default 2000, `0` disables the cap). The server's `Content-Length` is checked before anything is downloaded, and bytes are counted while streaming, so a download that outgrows the cap is aborted with a clear error instead of filling the disk.
 - `--incremental` and `--resume` work with URLs too: a URL that was already fully indexed is skipped when the server still reports the same size for it, and re-downloaded when the remote file changed.
 
+## YouTube videos
+
+- YouTube URLs (`youtube.com/watch`, `youtu.be/<id>`, `youtube.com/shorts`, `/embed`, `/live` and `music.youtube.com`) are downloaded with [yt-dlp](https://github.com/yt-dlp/yt-dlp) instead of the plain-HTTP downloader, then indexed under their original URL exactly like other remote videos. yt-dlp is an optional extra: install it with `pip install "vidsearch[yt]"`. Without it, indexing a YouTube URL fails with that install hint instead of a traceback.
+- The best single-file stream (video and audio already merged) is downloaded, so ffmpeg is not required, and a `watch?v=...&list=...` URL indexes just that video, never the playlist.
+- `--max-download-mb` applies here as well: it maps to yt-dlp's `--max-filesize`, so a video known to be larger than the cap is skipped with a clear error instead of being downloaded.
+- `--incremental` and `--resume` re-download a YouTube URL instead of skipping it: YouTube exposes no stable size for the chosen stream, so there is no reliable way to tell an unchanged video from a re-uploaded one (the same "never wrongly skip" rule the plain-URL path follows).
+
 ## Frames and encoders
 
 - Sampling defaults to one frame per second. `--extractor pyav` samples by timestamp, and `--extractor keyframes` decodes only keyframes (faster on long videos; `--fps` caps how many are kept); both need the `pyav` extra.

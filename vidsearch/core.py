@@ -8,6 +8,7 @@ from typing import List, Optional
 from urllib.parse import urlparse
 
 from .remote import DEFAULT_MAX_DOWNLOAD_MB, download_to_temp, is_url, remote_size
+from .youtube import download_youtube_to_temp, is_youtube_url
 
 try:
     from tqdm import tqdm
@@ -170,13 +171,19 @@ class VidSearch:
         search results, transcripts and the saved manifest all reference the
         original source. The download honours `max_download_mb` and the temp file
         is removed even when indexing or downloading fails.
+
+        YouTube URLs (issue #7) go through yt-dlp (the `vidsearch[yt]` extra) but
+        land in the same temp-file flow and are indexed under the same URL identity.
         """
-        suffix = os.path.splitext(urlparse(url).path)[1].lower()
-        if suffix not in VIDEO_EXT:
-            suffix = ".mp4"
         tmp = None
         try:
-            tmp, nbytes = download_to_temp(url, max_download_mb, suffix=suffix)
+            if is_youtube_url(url):
+                tmp, nbytes = download_youtube_to_temp(url, max_mb=max_download_mb)
+            else:
+                suffix = os.path.splitext(urlparse(url).path)[1].lower()
+                if suffix not in VIDEO_EXT:
+                    suffix = ".mp4"
+                tmp, nbytes = download_to_temp(url, max_download_mb, suffix=suffix)
             if verbose:
                 print(f"downloaded {nbytes} bytes from {url}")
             return self.add_video(tmp, verbose=verbose, source=url)
