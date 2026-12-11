@@ -112,13 +112,14 @@ class VidSearch:
         ocr=None,
         ocr_kw=None,
         ocr_every: float = 2.0,
+        fp16_index: bool = False,
     ):
         self.encoder_name, self.index_name = encoder, index
         self.extractor_name, self.fps = extractor, fps
         self.encoder_kw = encoder_kw or {}
         self.encoder = get(ENCODERS, encoder, **self.encoder_kw)
         self.extractor = get(EXTRACTORS, extractor, fps=fps)
-        self.index = get(INDEXES, index)
+        self.index = get(INDEXES, index, fp16=fp16_index)
         self.batch_size = batch_size
         self.transcriber = get(TRANSCRIBERS, transcriber, **(transcriber_kw or {})) if transcriber else None
         self.transcript = TranscriptIndex()

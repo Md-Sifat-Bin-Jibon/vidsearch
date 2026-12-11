@@ -14,7 +14,9 @@ from .base import Index
 class LanceDbIndex(Index):
     """LanceDB vector index backend using cosine similarity. Install: pip install "vidsearch[lancedb]"."""
 
-    def __init__(self, table_name: str = "vidsearch", path: Optional[str] = None):
+    def __init__(self, table_name: str = "vidsearch", path: Optional[str] = None, fp16: bool = False):
+        # `fp16` is accepted for backend API parity with numpy/faiss but ignored:
+        # LanceDB manages its own on-disk vector encoding.
         try:
             import lancedb
         except ImportError as e:

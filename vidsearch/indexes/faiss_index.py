@@ -9,17 +9,29 @@ from .base import Index
 
 @register_index("faiss")
 class FaissIndex(Index):
-    def __init__(self):
+    """FAISS inner-product index.
+
+    With `fp16=True` vectors are stored as a float16 scalar-quantized index on
+    disk, about half the size of IndexFlatIP; scores stay within float16 rounding.
+    """
+
+    def __init__(self, fp16: bool = False):
         import faiss
 
         self.faiss = faiss
+        self.fp16 = fp16
         self.index = None
         self.metas = []
 
     def add(self, vectors, metas):
         vectors = np.ascontiguousarray(vectors, dtype="float32")
         if self.index is None:
-            self.index = self.faiss.IndexFlatIP(vectors.shape[1])
+            if self.fp16:
+                self.index = self.faiss.IndexScalarQuantizer(
+                    vectors.shape[1], self.faiss.ScalarQuantizer.QT_fp16, self.faiss.METRIC_INNER_PRODUCT
+                )
+            else:
+                self.index = self.faiss.IndexFlatIP(vectors.shape[1])
         self.index.add(vectors)
         self.metas.extend(metas)
 
@@ -38,7 +50,8 @@ class FaissIndex(Index):
     @classmethod
     def load(cls, path):
         obj = cls()
-        obj.index = obj.faiss.read_index(os.path.join(path, "index.faiss"))
+        obj.index = obj.faiss.read_index(os.path.join(path, "index.faiss"))  # preserves the fp16 quantizer
+        obj.fp16 = isinstance(obj.index, obj.faiss.IndexScalarQuantizer)
         with open(os.path.join(path, "metas.json")) as f:
             obj.metas = json.load(f)["metas"]
         return obj

@@ -193,6 +193,7 @@ def main(argv=None):
                 ocr="easyocr" if a.ocr else None,
                 ocr_kw={"languages": a.ocr_langs.split(",")},
                 ocr_every=a.ocr_every,
+                fp16_index=a.fp16_index,
             )
         vs.add_path(a.path, workers=a.workers, incremental=incremental, save_to=a.out if a.resume else None)
         vs.save(a.out)
