@@ -58,6 +58,23 @@ def tokenize(text: str) -> List[str]:
     return [_normalize(t) for t in _SPLIT.split(text.lower()) if t and t not in STOPWORDS]
 
 
+def edit_distance(a: str, b: str, limit: int = 2) -> int:
+    """Levenshtein distance between `a` and `b`, bailing out with `limit + 1` once they are too far apart."""
+    if abs(len(a) - len(b)) > limit:
+        return limit + 1
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur, row_min = [i], i
+        for j, cb in enumerate(b, 1):
+            v = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb))
+            cur.append(v)
+            row_min = min(row_min, v)
+        if row_min > limit:  # whole row above the limit: the words can never come closer again
+            return limit + 1
+        prev = cur
+    return prev[-1]
+
+
 class TranscriptIndex:
     """Timestamped text (speech or on-screen) searchable by keywords."""
 
@@ -73,8 +90,26 @@ class TranscriptIndex:
     def add(self, video: str, start: float, end: float, text: str) -> None:
         self.segments.append({"video": video, "t": start, "end": end, "text": text})
 
-    def search(self, query: str, k: int) -> List[Tuple[float, dict]]:
-        """Score = share of query words found in the segment, +0.25 bonus for the exact phrase (max 1.0)."""
+    def _fuzzy_hit(self, word: str, words: set, limit: int = 2) -> bool:
+        """True when some segment word is within `limit` edits of `word`.
+
+        Words shorter than 4 characters are exempt: for them an edit distance of 1-2
+        is usually a different word, not a typo ("to" vs "so", "he" vs "she").
+        """
+        if len(word) < 4:
+            return False
+        return any(
+            edit_distance(word, w, limit) <= limit
+            for w in words if abs(len(w) - len(word)) <= limit
+        )
+
+    def search(self, query: str, k: int, fuzzy: bool = False) -> List[Tuple[float, dict]]:
+        """Score = share of query words found in the segment, +0.25 bonus for the exact phrase (max 1.0).
+
+        With `fuzzy=True`, a query word with no exact match still counts when a segment word
+        is within an edit distance of 2, so OCR or transcription typos ("Fortite") still
+        match the intended word ("Fortnite").
+        """
         q = tokenize(query)
         if not q:
             return []
@@ -82,7 +117,8 @@ class TranscriptIndex:
         hits = []
         for seg in self.segments:
             words = set(tokenize(seg["text"]))
-            score = sum(1 for t in q if t in words) / len(q)
+            matched = sum(1 for t in q if t in words or (fuzzy and self._fuzzy_hit(t, words)))
+            score = matched / len(q)
             if score == 0:
                 continue
             if phrase and phrase in seg["text"].lower():

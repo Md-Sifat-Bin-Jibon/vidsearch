@@ -233,7 +233,7 @@ def main(argv=None):
             return
         queries = [a.query] if a.query else iter(lambda: input("query> ").strip(), "")
         for q in queries:
-            res = vs.search(q, a.k, mode=a.mode, **options)
+            res = vs.search(q, a.k, mode=a.mode, fuzzy=a.fuzzy, **options)
             _print_results(res, a.json, links=not a.no_links)
             _export(res, a.export)
             _write_outputs(res, a)

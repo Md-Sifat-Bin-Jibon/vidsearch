@@ -7,6 +7,8 @@ ORDER = 70
 def register(index, search) -> None:
     search.add_argument("-k", type=int, default=5)
     search.add_argument("--mode", default="auto", choices=["auto", "visual", "speech", "text", "hybrid"])
+    search.add_argument("--fuzzy", action="store_true",
+                        help="tolerate typos: query words only found within edit distance 2 still match")
     search.add_argument("--sort", default="score", choices=["score", "time"],
                         help="sort results by score (default) or time (chronological)")
     search.add_argument("--video", dest="videos", action="append", metavar="NAME_OR_GLOB",
