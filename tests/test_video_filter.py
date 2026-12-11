@@ -38,6 +38,7 @@ def _vs_with_visual_and_speech():
     vs.transcript.add("/v/dog.mp4", 5.0, 6.0, "a dog barks loudly")
     vs.transcript.add("/v/cat.mp4", 7.0, 8.0, "a cat meows")
     vs.screen_text = TranscriptIndex(source="screen", file="screen_text.json")
+    vs.semantic_model = None
     return vs
 
 

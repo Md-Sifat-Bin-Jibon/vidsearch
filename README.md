@@ -48,6 +48,14 @@ vidsearch search "nine billion dollars"            # hybrid: visuals + speech
 vidsearch search "nine billion dollars" --mode speech
 ```
 
+Speech matching can go beyond exact keywords: with the optional semantic layer,
+"money" also finds "nine billion dollars", in English and Bangla.
+```bash
+pip install "vidsearch[speech,semantic]"
+vidsearch index ./my_videos --transcribe --semantic   # embeds each speech segment
+vidsearch search "money" --mode speech
+```
+
 ### 🔤 Search on-screen text (captions, slides, titles)
 ```bash
 pip install "vidsearch[ocr]"

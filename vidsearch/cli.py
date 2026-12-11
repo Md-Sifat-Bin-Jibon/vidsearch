@@ -131,7 +131,8 @@ def _show_info(db: str):
     print(f"extractor       {vs.extractor_name} @ {vs.fps:g} fps")
     print(f"frames          {len(metas)}")
     print(f"videos          {len(by_video)}")
-    print(f"speech          {len(vs.transcript)} segments")
+    print(f"speech          {len(vs.transcript)} segments"
+          + (" (semantic)" if vs.transcript.vecs is not None else ""))
     print(f"on-screen text  {len(vs.screen_text)} segments")
     print(f"size on disk    {_human_bytes(_disk_usage(db))}")
     for v, s in sorted(by_video.items()):
@@ -193,6 +194,7 @@ def main(argv=None):
                 ocr="easyocr" if a.ocr else None,
                 ocr_kw={"languages": a.ocr_langs.split(",")},
                 ocr_every=a.ocr_every,
+                semantic=a.semantic,
             )
         vs.add_path(a.path, workers=a.workers, incremental=incremental, save_to=a.out if a.resume else None)
         vs.save(a.out)

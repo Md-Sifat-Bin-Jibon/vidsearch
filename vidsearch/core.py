@@ -4,7 +4,7 @@ import os
 import sys
 from collections import Counter, deque
 from queue import Empty
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
 
 try:
     from tqdm import tqdm
@@ -14,6 +14,7 @@ except ImportError:  # the progress bar is optional; indexing still works withou
 from . import encoders, extractors, indexes, transcribers  # noqa: F401  (registers plugins)
 from . import ocr as _ocr_plugins  # noqa: F401
 from .registry import ENCODERS, EXTRACTORS, INDEXES, OCRS, TRANSCRIBERS, get
+from .semantic import SEMANTIC_MODEL, SentenceEmbedder
 from .transcript import TranscriptIndex, tokenize
 
 VIDEO_EXT = {".avi", ".flv", ".m4v", ".mkv", ".mov", ".mp4", ".mpeg", ".mpg", ".ts", ".webm", ".wmv"}
@@ -21,6 +22,12 @@ VIDEO_EXT = {".avi", ".flv", ".m4v", ".mkv", ".mov", ".mp4", ".mpeg", ".mpg", ".
 # Schema version of the saved index (config.json). Bump when the on-disk format
 # changes and add a migration step in load() for every older version.
 FORMAT_VERSION = 1
+
+# Above this query<->segment cosine, a sentence embedding model treats two texts as
+# "about the same thing"; below it they are unrelated. Measured with paraphrase-
+# multilingual-mpnet-base-v2 on English and Bangla speech-like segments: realistic
+# related pairs score ~0.35-0.75, unrelated ones ~0.0-0.3.
+SEMANTIC_FLOOR = 0.2
 
 
 def match_video(path: str, patterns: List[str]) -> bool:
@@ -112,6 +119,7 @@ class VidSearch:
         ocr=None,
         ocr_kw=None,
         ocr_every: float = 2.0,
+        semantic: bool = False,
     ):
         self.encoder_name, self.index_name = encoder, index
         self.extractor_name, self.fps = extractor, fps
@@ -127,6 +135,16 @@ class VidSearch:
         self.screen_text = TranscriptIndex(source="screen", file="screen_text.json")
         # path -> {"size", "mtime"} of every video fully indexed so far (issue #20)
         self.videos = {}
+        # Name of the sentence embedding model used for semantic speech matching (issue
+        # #51), or None when the feature is off. The embedder itself is created lazily
+        # on first use, so commands that never search semantically never download it.
+        self.semantic_model = SEMANTIC_MODEL if semantic else None
+        self.embedder = None  # created lazily on first use; tests may inject a stand-in
+
+    def _get_embedder(self) -> SentenceEmbedder:
+        if self.embedder is None:
+            self.embedder = SentenceEmbedder(self.semantic_model)
+        return self.embedder
 
     # ---- indexing ----
     def add_video(self, path: str, verbose=True) -> int:
@@ -171,12 +189,16 @@ class VidSearch:
                     f"now-empty text segment(s) from {path}"
                 )
         if self.transcriber is not None:
-            n_seg = 0
-            for start, end, text in self.transcriber.segments(path):
+            segs = list(self.transcriber.segments(path))
+            for start, end, text in segs:
                 self.transcript.add(os.path.abspath(path), start, end, text)
-                n_seg += 1
+            if segs and self.semantic_model is not None:
+                # Embed every segment so speech search can match semantically, not just
+                # by keyword (issue #51). One batched call keeps the new rows aligned
+                # with the segments appended above.
+                self.transcript.extend_vecs(self._get_embedder().encode([t for _, _, t in segs]))
             if verbose:
-                print(f"transcribed {n_seg} speech segments from {path}")
+                print(f"transcribed {len(segs)} speech segments from {path}")
         try:  # tests (and torn files) may index paths the OS cannot stat; skip recording then
             st = os.stat(path)
         except OSError:
@@ -445,13 +467,35 @@ class VidSearch:
         return total
 
     # ---- search ----
+    def _speech_hits(self, query: str, fetch: int) -> List[Tuple[float, dict]]:
+        """Keyword matches blended with optional sentence-embedding matches (issue #51).
+
+        Every segment keeps its better score: the keyword score (share of query words
+        found) or the semantic score (query<->segment cosine, floored at SEMANTIC_FLOOR
+        so unrelated segments never surface). Indexes built without --semantic, or
+        searched on a machine without the optional dependency, fall back to keyword-only.
+        """
+        best: Dict[Tuple[str, float], Tuple[float, dict]] = {}
+        for s, m in self.transcript.search(query, fetch):
+            best[(m["video"], m["t"])] = (s, m)
+        if self.semantic_model is not None and self.transcript.vecs is not None:
+            qvec = self._get_embedder().encode([query])[0]
+            for s, m in self.transcript.semantic_search(qvec, fetch):
+                cur = best.get((m["video"], m["t"]))
+                if s >= SEMANTIC_FLOOR and (cur is None or s > cur[0]):
+                    best[(m["video"], m["t"])] = (s, m)
+        return sorted(best.values(), key=lambda h: -h[0])
+
     def _ranked_search(self, sources, k, videos, window, t_min, t_max, sort, top_per_video, hybrid=False):
         fetch = k * 20 if videos else k * 5
         while True:
             hits = []
             unseen_scores = []
             for index, query in sources:
-                batch = index.search(query, fetch)
+                if isinstance(index, TranscriptIndex) and index is self.transcript:
+                    batch = self._speech_hits(query, fetch)  # keyword + optional semantic blend
+                else:
+                    batch = index.search(query, fetch)
                 tail = batch[-1][0] if batch and len(batch) == fetch else None
                 if videos:
                     batch = [h for h in batch if match_video(h[1]["video"], videos)]
@@ -548,7 +592,8 @@ class VidSearch:
                     "encoder_kw": self.encoder_kw,
                     "extractor": self.extractor_name,
                     "fps":  self.fps,
-                    "videos": self.videos},
+                    "videos": self.videos,
+                    "semantic_model": self.semantic_model},
                     f,)
 
     @classmethod
@@ -601,6 +646,9 @@ class VidSearch:
             obj.videos = cfg.get("videos", {})
             if not isinstance(obj.videos, dict):
                 raise TypeError(f"videos manifest must be a JSON object, got {type(obj.videos).__name__}")
+            obj.semantic_model = cfg.get("semantic_model")
+            if obj.semantic_model is not None and not isinstance(obj.semantic_model, str):
+                raise TypeError("semantic_model must be a string")
             obj.index = INDEXES[obj.index_name].load(path)
             obj.transcript = TranscriptIndex.load(path)
             obj.screen_text = TranscriptIndex.load(path, source="screen", file="screen_text.json")
@@ -615,4 +663,7 @@ class VidSearch:
         obj.ocr_every = 2.0
         obj.transcriber = None
         obj.ocr = None
+        # The sentence embedder stays None here and is created on the first semantic
+        # search, so metadata-only loads (vidsearch info) never download the model.
+        obj.embedder = None
         return obj
