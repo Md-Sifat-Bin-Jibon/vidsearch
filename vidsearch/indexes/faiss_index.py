@@ -42,3 +42,19 @@ class FaissIndex(Index):
         with open(os.path.join(path, "metas.json")) as f:
             obj.metas = json.load(f)["metas"]
         return obj
+
+    def videos(self):
+        return sorted({m["video"] for m in self.metas})
+
+    def remove_video(self, video):
+        keep = [i for i, m in enumerate(self.metas) if m["video"] != video]
+        removed = len(self.metas) - len(keep)
+        if removed:
+            # FlatIP stores raw vectors, so they can be reconstructed and re-added;
+            # approximate backends would need a full re-index instead.
+            kept_vecs = self.index.reconstruct_n(0, self.index.ntotal)[np.asarray(keep, dtype="int64")]
+            dim = kept_vecs.shape[1]
+            self.index = self.faiss.IndexFlatIP(dim)
+            self.index.add(np.ascontiguousarray(kept_vecs, dtype="float32"))
+            self.metas = [self.metas[i] for i in keep]
+        return removed

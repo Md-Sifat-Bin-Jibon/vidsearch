@@ -32,6 +32,7 @@ vidsearch search --image photo.jpg        # find closest moments by image
 vidsearch search "dog" --html report.html # export results with thumbnails
 vidsearch info                            # show what an index contains (encoder, frames, videos, ...)
 vidsearch doctor                          # check your setup (Python, torch, CUDA/MPS, ffmpeg, extras, model cache)
+vidsearch remove ./my_videos/old.mp4      # drop one video and all its frames/segments from the index
 ```
 > If `vidsearch` isn't found, use `python -m vidsearch` instead.
 > For tab completion in bash, zsh, fish or PowerShell, see [Shell completion](docs/cli/completion.md).

@@ -538,8 +538,14 @@ class VidSearch:
         self.index.save(path)
         if len(self.transcript):
             self.transcript.save(path)
+        elif os.path.exists(os.path.join(path, self.transcript.file)):
+            # every speech segment was removed (e.g. via remove_video): drop the
+            # stale file instead of letting the next load resurrect old segments
+            os.remove(os.path.join(path, self.transcript.file))
         if len(self.screen_text):
             self.screen_text.save(path)
+        elif os.path.exists(os.path.join(path, self.screen_text.file)):
+            os.remove(os.path.join(path, self.screen_text.file))
         with open(os.path.join(path, "config.json"), "w") as f:
             json.dump(
                     {"format_version": FORMAT_VERSION,
@@ -616,3 +622,37 @@ class VidSearch:
         obj.transcriber = None
         obj.ocr = None
         return obj
+
+    # ---- removal ----
+    @staticmethod
+    def _video_matches(stored: str, target: str) -> bool:
+        """Exact path match, or the stored path ends with '<sep><target>' ('videos/lecture1.mp4' suffices)."""
+        return stored == target or stored.endswith(os.sep + os.path.normpath(target))
+
+    def remove_video(self, video: str) -> dict:
+        """Remove every frame, speech segment and on-screen text segment of one video.
+
+        `video` may be the exact path used at index time (absolute) or a suffix of
+        it, as long as the suffix is unambiguous. Returns the removed counts.
+        Raises SystemExit when nothing matches or when the suffix is ambiguous.
+        """
+        target = os.path.normpath(video)
+        known = set()
+        for store in (self.index, self.transcript, self.screen_text):
+            videos = getattr(store, "videos", None)
+            if callable(videos):
+                try:
+                    known.update(videos())
+                except NotImplementedError:
+                    pass
+        matches = sorted(p for p in known if self._video_matches(p, target))
+        if not matches:
+            raise SystemExit(f"'{video}' is not in this index. Indexed videos: {len(known)}")
+        if len(matches) > 1:
+            listing = "\n  ".join(matches)
+            raise SystemExit(f"'{video}' matches {len(matches)} videos. Remove one by full path:\n  {listing}")
+        match = matches[0]
+        frames = self.index.remove_video(match)
+        speech = self.transcript.remove_video(match)
+        screen = self.screen_text.remove_video(match)
+        return {"video": match, "frames": frames, "speech": speech, "screen": screen}

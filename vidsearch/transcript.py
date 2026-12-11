@@ -73,6 +73,16 @@ class TranscriptIndex:
     def add(self, video: str, start: float, end: float, text: str) -> None:
         self.segments.append({"video": video, "t": start, "end": end, "text": text})
 
+    def videos(self) -> List[str]:
+        return sorted({s["video"] for s in self.segments})
+
+    def remove_video(self, video: str) -> int:
+        """Drop every segment of `video` (exact path match); return how many."""
+        keep = [s for s in self.segments if s["video"] != video]
+        removed = len(self.segments) - len(keep)
+        self.segments = keep
+        return removed
+
     def search(self, query: str, k: int) -> List[Tuple[float, dict]]:
         """Score = share of query words found in the segment, +0.25 bonus for the exact phrase (max 1.0)."""
         q = tokenize(query)

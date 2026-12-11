@@ -125,3 +125,14 @@ class ChromaIndex(Index):
         if not os.path.isdir(chroma_dir):
             raise FileNotFoundError(f"Chroma index not found at '{chroma_dir}'")
         return cls(path=chroma_dir)
+
+    def videos(self) -> List[str]:
+        data = self._collection.get(include=["metadatas"])
+        return sorted({m["video"] for m in (data.get("metadatas") or []) if m.get("video")})
+
+    def remove_video(self, video: str) -> int:
+        before = self._collection.count()
+        if before == 0:
+            return 0
+        self._collection.delete(where={"video": video})
+        return before - self._collection.count()

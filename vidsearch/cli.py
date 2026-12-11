@@ -159,6 +159,10 @@ def main(argv=None):
     n = sub.add_parser("info", help="Show what an existing index contains")
     n.add_argument("--db", default=".vidsearch")
 
+    r = sub.add_parser("remove", help="Remove one video and all its frames/segments from an index")
+    r.add_argument("video", help="video path as indexed, or an unambiguous path suffix, e.g. 'lecture1.mp4'")
+    r.add_argument("--db", default=".vidsearch")
+
     sub.add_parser("doctor", help="Check your setup: Python, torch, CUDA/MPS, ffmpeg, extras, model cache")
 
     _enable_completion(p)
@@ -199,6 +203,15 @@ def main(argv=None):
         print(f"saved index to {a.out}")
     elif a.cmd == "info":
         _show_info(a.db)
+    elif a.cmd == "remove":
+        vs = VidSearch.load(a.db)
+        counts = vs.remove_video(a.video)
+        vs.save(a.db)
+        print(
+            f"removed {counts['video']}: "
+            f"{counts['frames']} frames, {counts['speech']} speech segments, {counts['screen']} on-screen text segments"
+        )
+        print(f"saved index to {a.db}")
     elif a.cmd == "doctor":
         print(doctor.render(doctor.collect()))
     else:
