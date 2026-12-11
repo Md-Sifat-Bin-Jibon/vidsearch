@@ -170,6 +170,8 @@ def main(argv=None):
         tkw = {k: v for k, v in {"model": a.whisper_model, "language": a.language}.items() if v}
         if a.workers < 1:
             raise SystemExit(f"--workers must be >= 1, got {a.workers}")
+        if not 0 <= a.dedup < 1:
+            raise SystemExit(f"--dedup must be 0 (disabled) or in [0, 1), got {a.dedup:g}")
         existing = os.path.join(a.out, "config.json")
         incremental = a.incremental or a.resume
         if incremental and os.path.exists(existing):
@@ -193,6 +195,7 @@ def main(argv=None):
                 ocr="easyocr" if a.ocr else None,
                 ocr_kw={"languages": a.ocr_langs.split(",")},
                 ocr_every=a.ocr_every,
+                dedup=a.dedup,
             )
         vs.add_path(a.path, workers=a.workers, incremental=incremental, save_to=a.out if a.resume else None)
         vs.save(a.out)
