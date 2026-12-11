@@ -12,6 +12,7 @@ from . import doctor
 from .cli_flags import _shared, register_all
 from .core import VidSearch, fmt_ts
 from .export import ensure_ffmpeg, export_clips, write_csv, write_srt
+from .player import open_hit
 from .registry import OCRS, TRANSCRIBERS, get
 from .report import write_html_report
 
@@ -83,6 +84,17 @@ def _export(res, out_dir):
         return
     for path in export_clips(res, out_dir):
         print(f"exported {path}", file=sys.stderr)
+
+
+def _open_top_hit(res):
+    """Open the top hit in a player at its timestamp (--open; message goes to stderr so --json stays clean)."""
+    if not res:
+        return
+    player = open_hit(res[0]["video"], res[0]["t"])
+    print(
+        f"opening {os.path.basename(res[0]['video'])} at {res[0]['time']} with {player}",
+        file=sys.stderr,
+    )
 
 
 def _index_metas(index):
@@ -225,6 +237,8 @@ def main(argv=None):
             res = vs.search_image(a.image, a.k, **options)
             _print_results(res, a.json, links=not a.no_links)
             _export(res, a.export)
+            if a.open:
+                _open_top_hit(res)
             _write_outputs(res, a)
             if a.html:
                 write_html_report(res, a.html, query=os.path.basename(a.image))
@@ -236,6 +250,8 @@ def main(argv=None):
             res = vs.search(q, a.k, mode=a.mode, **options)
             _print_results(res, a.json, links=not a.no_links)
             _export(res, a.export)
+            if a.open:
+                _open_top_hit(res)
             _write_outputs(res, a)
             if a.html:
                 write_html_report(res, a.html, query=q)
