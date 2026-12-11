@@ -26,3 +26,14 @@ vidsearch index PATH [-o OUTPUT] [--fps FPS] [--index numpy|faiss|chroma|lancedb
 
 - `--incremental` resumes from an existing index in `--out` instead of rebuilding: videos already indexed and unchanged (same path, size and mtime) are skipped and reported as `skipping NAME (already indexed, unchanged)`, while new and changed files are indexed and appended. Every fully indexed video is recorded in `config.json`, so a later `--incremental` run works even from a fresh process. The saved encoder/extractor/fps settings are reused; a changed file's new frames are appended on top of its old ones, so delete the index folder for a clean rebuild of changed videos.
 - `--resume` continues an interrupted run: it loads the existing index like `--incremental`, skips videos that were already fully indexed, and writes the index back to `--out` after every video, so a killed run only loses the file that was being processed. Useful on long folders (also together with `--workers`).
+
+## Work offline
+
+```text
+vidsearch index PATH --offline
+vidsearch search [QUERY] --offline
+```
+
+- `--offline` sets `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1` before any model library loads, so nothing is downloaded and the network is never contacted. Setting `HF_HUB_OFFLINE=1` yourself has the same effect.
+- Models are looked up where they were stored: the default library cache, or the folder given to `--cache-dir` / `VIDSEARCH_CACHE`. If one is missing, the command stops with a short explanation instead of trying to download it; run it once without `--offline` to fetch the model.
+- With `--ocr`, EasyOCR's own model downloader is switched off as well (it does not use the Hugging Face hub).
