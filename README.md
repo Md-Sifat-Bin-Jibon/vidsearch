@@ -103,7 +103,7 @@ keyframes can be missed.
 - [ ] Multilingual queries (Bangla, Hindi, …)
 - [ ] Search by example image
 - [ ] Chroma / Qdrant / LanceDB backends
-- [ ] Benchmarks (CPU vs GPU)
+- [x] Benchmarks (CPU vs GPU)
 
 ## ❓ FAQ
 
