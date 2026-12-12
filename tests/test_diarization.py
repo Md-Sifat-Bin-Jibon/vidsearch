@@ -266,7 +266,7 @@ def test_diarize_flag_reaches_vidsearch(monkeypatch):
         def __init__(self, **kw):
             calls.update(kw)
 
-        def add_path(self, path, workers=1, incremental=False, save_to=None):
+        def add_path(self, path, workers=1, incremental=False, save_to=None, max_download_mb=None):
             pass
 
         def save(self, path):
