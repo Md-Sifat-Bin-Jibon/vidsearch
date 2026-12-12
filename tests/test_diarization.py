@@ -14,7 +14,6 @@ from vidsearch.registry import DIARIZERS, register_diarizer, register_encoder, r
 from vidsearch.transcribers.base import Transcriber
 from vidsearch.transcript import TranscriptIndex
 
-
 # ---- pure overlap helper ----
 
 def test_assign_speaker_picks_largest_overlap():
