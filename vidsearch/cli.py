@@ -12,7 +12,7 @@ from . import doctor
 from .cli_flags import _shared, register_all
 from .core import VidSearch, fmt_ts
 from .export import ensure_ffmpeg, export_clips, write_csv, write_srt
-from .registry import OCRS, TRANSCRIBERS, get
+from .registry import DIARIZERS, OCRS, TRANSCRIBERS, get
 from .report import write_html_report
 
 # Kept importable from this module: tests and third-party code use vidsearch.cli._parse_time / _offer.
@@ -68,6 +68,8 @@ def _print_results(res, as_json: bool, links: bool = True):
             else:
                 name = _osc8("file://" + pathname2url(os.path.abspath(video)), name)
         line = f"{r['time']:>8}  {bar:<10}  {tag}  {name}"
+        if r.get("speaker"):
+            line += f"  [{r['speaker']}]"
         if r.get("text"):
             snippet = r["text"] if len(r["text"]) <= 70 else r["text"][:67] + "..."
             line += f'  "{snippet}"'
@@ -176,6 +178,9 @@ def main(argv=None):
             raise SystemExit(f"--workers must be >= 1, got {a.workers}")
         if a.max_download_mb < 0:
             raise SystemExit(f"--max-download-mb must be >= 0 (0 disables the cap), got {a.max_download_mb}")
+        if a.diarize and not a.transcribe:
+            raise SystemExit("--diarize needs --transcribe: diarization tags transcript segments, "
+                             "and without speech-to-text there is nothing to tag")
         existing = os.path.join(a.out, "config.json")
         incremental = a.incremental or a.resume
         if incremental and os.path.exists(existing):
@@ -184,6 +189,8 @@ def main(argv=None):
             vs = VidSearch.load(a.out)
             if a.transcribe:
                 vs.transcriber = get(TRANSCRIBERS, "whisper", **tkw)
+            if a.diarize:
+                vs.diarizer = get(DIARIZERS, "pyannote")
             if a.ocr:
                 vs.ocr = get(OCRS, "easyocr", **{"languages": a.ocr_langs.split(",")})
                 vs.ocr_every = a.ocr_every
@@ -196,6 +203,7 @@ def main(argv=None):
                 encoder_kw=kw,
                 transcriber="whisper" if a.transcribe else None,
                 transcriber_kw=tkw,
+                diarizer="pyannote" if a.diarize else None,
                 ocr="easyocr" if a.ocr else None,
                 ocr_kw={"languages": a.ocr_langs.split(",")},
                 ocr_every=a.ocr_every,
@@ -240,7 +248,7 @@ def main(argv=None):
             return
         queries = [a.query] if a.query else iter(lambda: input("query> ").strip(), "")
         for q in queries:
-            res = vs.search(q, a.k, mode=a.mode, **options)
+            res = vs.search(q, a.k, mode=a.mode, speakers=a.speakers or None, **options)
             _print_results(res, a.json, links=not a.no_links)
             _export(res, a.export)
             _write_outputs(res, a)

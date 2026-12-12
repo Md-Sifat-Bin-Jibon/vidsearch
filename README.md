@@ -48,6 +48,13 @@ vidsearch search "nine billion dollars"            # hybrid: visuals + speech
 vidsearch search "nine billion dollars" --mode speech
 ```
 
+### 🎙 Search by speaker
+```bash
+pip install "vidsearch[speech,diarize]"            # pyannote models are gated: accept the
+vidsearch index ./my_videos --transcribe --diarize # terms, then `huggingface-cli login` once
+vidsearch search "pricing" --speaker SPEAKER_02    # what did speaker 2 say about pricing?
+```
+
 ### 🔤 Search on-screen text (captions, slides, titles)
 ```bash
 pip install "vidsearch[ocr]"

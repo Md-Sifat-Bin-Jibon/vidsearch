@@ -17,6 +17,7 @@ EXTRAS = {
     "faiss": "faiss",
     "chroma": "chromadb",
     "speech": "faster_whisper",
+    "diarize": "pyannote.audio",
     "ocr": "easyocr",
     "app": "gradio",
 }
