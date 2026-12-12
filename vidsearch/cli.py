@@ -62,7 +62,11 @@ def _print_results(res, as_json: bool, links: bool = True):
         tag = {"speech": "🗣", "screen": "🔤"}.get(r.get("source"), "👁")
         name = os.path.basename(r["video"])
         if use_links:
-            name = _osc8("file://" + pathname2url(os.path.abspath(r["video"])), name)
+            video = r["video"]
+            if video.startswith(("http://", "https://")):  # remote videos link to their source URL
+                name = _osc8(video, name)
+            else:
+                name = _osc8("file://" + pathname2url(os.path.abspath(video)), name)
         line = f"{r['time']:>8}  {bar:<10}  {tag}  {name}"
         if r.get("text"):
             snippet = r["text"] if len(r["text"]) <= 70 else r["text"][:67] + "..."
@@ -170,6 +174,8 @@ def main(argv=None):
         tkw = {k: v for k, v in {"model": a.whisper_model, "language": a.language}.items() if v}
         if a.workers < 1:
             raise SystemExit(f"--workers must be >= 1, got {a.workers}")
+        if a.max_download_mb < 0:
+            raise SystemExit(f"--max-download-mb must be >= 0 (0 disables the cap), got {a.max_download_mb}")
         existing = os.path.join(a.out, "config.json")
         incremental = a.incremental or a.resume
         if incremental and os.path.exists(existing):
@@ -194,7 +200,8 @@ def main(argv=None):
                 ocr_kw={"languages": a.ocr_langs.split(",")},
                 ocr_every=a.ocr_every,
             )
-        vs.add_path(a.path, workers=a.workers, incremental=incremental, save_to=a.out if a.resume else None)
+        vs.add_path(a.path, workers=a.workers, incremental=incremental, save_to=a.out if a.resume else None,
+                    max_download_mb=a.max_download_mb)
         vs.save(a.out)
         print(f"saved index to {a.out}")
     elif a.cmd == "info":

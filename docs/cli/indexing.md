@@ -6,9 +6,22 @@ vidsearch index PATH [-o OUTPUT] [--fps FPS] [--index numpy|faiss|chroma|lancedb
 
 ## What gets indexed
 
-- `PATH` is a video file or an input directory. The default output is `.vidsearch`.
+- `PATH` is a video file, an input directory, or an `http://` / `https://` URL (see below). The default output is `.vidsearch`.
 - In a directory, files with these extensions are indexed (case-insensitive): `.avi`, `.flv`, `.m4v`, `.mkv`, `.mov`, `.mp4`, `.mpeg`, `.mpg`, `.ts`, `.webm`, `.wmv`.
 - In a folder, a file that cannot be fully indexed is reported on stderr instead of aborting the run: a file that never opened is skipped, and one that fails mid-decode keeps the frames already decoded (the warning says how many). The index is still saved with everything that worked. Naming a broken file directly still fails with a clear error.
+
+## Remote videos (http/https)
+
+- `vidsearch index https://example.com/video.mp4` streams the video to a temp file, indexes it through the normal pipeline, and deletes the temp file afterwards - even when the download or indexing fails. Only `http://` and `https://` URLs are supported; the URL (not the temp path) is what shows up in search results, `vidsearch info` and transcripts.
+- `--max-download-mb` caps how large a remote download may be (default 2000, `0` disables the cap). The server's `Content-Length` is checked before anything is downloaded, and bytes are counted while streaming, so a download that outgrows the cap is aborted with a clear error instead of filling the disk.
+- `--incremental` and `--resume` work with URLs too: a URL that was already fully indexed is skipped when the server still reports the same size for it, and re-downloaded when the remote file changed.
+
+## YouTube videos
+
+- YouTube URLs (`youtube.com/watch`, `youtu.be/<id>`, `youtube.com/shorts`, `/embed`, `/live` and `music.youtube.com`) are downloaded with [yt-dlp](https://github.com/yt-dlp/yt-dlp) instead of the plain-HTTP downloader, then indexed under their original URL exactly like other remote videos. yt-dlp is an optional extra: install it with `pip install "vidsearch[yt]"`. Without it, indexing a YouTube URL fails with that install hint instead of a traceback.
+- The best single-file stream (video and audio already merged) is downloaded, so ffmpeg is not required, and a `watch?v=...&list=...` URL indexes just that video, never the playlist.
+- `--max-download-mb` applies here as well: it maps to yt-dlp's `--max-filesize`, so a video known to be larger than the cap is skipped with a clear error instead of being downloaded.
+- `--incremental` and `--resume` re-download a YouTube URL instead of skipping it: YouTube exposes no stable size for the chosen stream, so there is no reliable way to tell an unchanged video from a re-uploaded one (the same "never wrongly skip" rule the plain-URL path follows).
 
 ## Frames and encoders
 
