@@ -604,10 +604,12 @@ class VidSearch:
             raise SystemExit("This index has no on-screen text. Re-index with: vidsearch index <path> --ocr")
         if speakers:
             if not len(self.transcript):
-                raise SystemExit("This index has no transcript. Re-index with: vidsearch index <path> --transcribe --diarize")
+                raise SystemExit("This index has no transcript. Re-index with: "
+                                 "vidsearch index <path> --transcribe --diarize")
             tagged = {s["speaker"] for s in self.transcript.segments if "speaker" in s}
             if not tagged:
-                raise SystemExit("This index has no speaker tags. Re-index with: vidsearch index <path> --transcribe --diarize")
+                raise SystemExit("This index has no speaker tags. Re-index with: "
+                                 "vidsearch index <path> --transcribe --diarize")
             if not tagged.intersection(speakers):
                 raise SystemExit(
                     f"No segments from {' or '.join(speakers)}. Speakers in this index: {', '.join(sorted(tagged))}"
