@@ -5,6 +5,7 @@ ENCODERS: Dict[str, Type] = {}
 INDEXES: Dict[str, Type] = {}
 EXTRACTORS: Dict[str, Type] = {}
 TRANSCRIBERS: Dict[str, Type] = {}
+DIARIZERS: Dict[str, Type] = {}
 OCRS: Dict[str, Type] = {}
 
 
@@ -31,6 +32,10 @@ def register_extractor(name):
 
 def register_transcriber(name):
     return _register(TRANSCRIBERS, name)
+
+
+def register_diarizer(name):
+    return _register(DIARIZERS, name)
 
 
 def register_ocr(name):
