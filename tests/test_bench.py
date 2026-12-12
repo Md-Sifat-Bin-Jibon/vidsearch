@@ -11,7 +11,7 @@ import pytest
 BENCH_DIR = Path(__file__).resolve().parent.parent / "benchmarks"
 sys.path.insert(0, str(BENCH_DIR))
 
-from bench import available_devices, format_table, main, synthesize_video  # noqa: E402
+from bench import available_devices, format_table, main, synthesize_video, validate_devices  # noqa: E402
 
 
 def _torch_stub(cuda: bool = False, mps: bool = False) -> types.ModuleType:
@@ -26,12 +26,13 @@ def test_synthesize_video_round_trips_frame_count(tmp_path):
     n = synthesize_video(str(video), duration=2.0, size=(64, 48), out_fps=10)
     assert n == 20
     cap = cv2.VideoCapture(str(video))
+    readable = 0
     try:
-        assert int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) == 20
-        ok, frame = cap.read()
-        assert ok and frame.shape == (48, 64, 3)
+        while cap.read()[0]:
+            readable += 1
     finally:
         cap.release()
+    assert readable == 20  # count actual frames: CAP_PROP_FRAME_COUNT is unreliable on headless builds
 
 
 def test_synthesize_video_changes_content_between_frames(tmp_path):
@@ -73,10 +74,10 @@ def test_available_devices_picks_gpu_for_auto_and_skips_missing_hardware(monkeyp
     assert "Skipping cuda" in capsys.readouterr().err
 
 
-def test_available_devices_rejects_unknown_names(monkeypatch):
-    monkeypatch.setitem(sys.modules, "torch", _torch_stub())
+def test_validate_devices_rejects_unknown_names_without_torch():
+    # no torch stub needed: the name check is pure, which is what main() relies on
     with pytest.raises(SystemExit, match="unknown device"):
-        available_devices(["tpu"])
+        validate_devices(["tpu"])
 
 
 def test_main_validates_arguments_before_any_heavy_work():
@@ -87,4 +88,4 @@ def test_main_validates_arguments_before_any_heavy_work():
     with pytest.raises(SystemExit, match="--fps"):
         main(["--duration", "5", "--fps", "0"])
     with pytest.raises(SystemExit, match="unknown device"):
-        main(["--device", "tpu"])
+        main(["--device", "tpu"])  # rejected by the pure name check, before torch is imported

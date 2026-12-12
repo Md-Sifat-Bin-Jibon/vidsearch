@@ -56,6 +56,13 @@ def synthesize_video(path: str, duration: float, size: Sequence[int], out_fps: f
     return total
 
 
+def validate_devices(requested: Sequence[str]) -> None:
+    """Reject unknown device names with a clear error, without touching torch (cheap first check)."""
+    for name in requested:
+        if name not in KNOWN_DEVICES + ("auto",):
+            raise SystemExit(f"unknown device {name!r}; expected one of: auto, {', '.join(KNOWN_DEVICES)}")
+
+
 def available_devices(requested: Sequence[str]) -> List[str]:
     """Filter `requested` devices down to the ones this machine can actually run.
 
@@ -63,11 +70,13 @@ def available_devices(requested: Sequence[str]) -> List[str]:
     resolves to the fastest available device (cuda, then mps, then cpu). Unknown names
     exit with a clear error instead of silently benchmarking nothing.
     """
-    import torch
-
-    for name in requested:
-        if name not in KNOWN_DEVICES + ("auto",):
-            raise SystemExit(f"unknown device {name!r}; expected one of: auto, {', '.join(KNOWN_DEVICES)}")
+    validate_devices(requested)
+    try:
+        import torch
+    except ImportError:
+        raise SystemExit(
+            "torch is required to detect benchmark devices; install vidsearch first (pip install -e .)"
+        ) from None
     devices: List[str] = []
     for name in requested:
         if name == "cpu" or (name == "cuda" and torch.cuda.is_available()) or (
@@ -157,6 +166,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             raise ValueError
     except ValueError:
         raise SystemExit(f"--size must be WIDTHxHEIGHT with both >= 16, got {args.size!r}") from None
+    validate_devices(args.device)  # name check before any hardware detection or video work
 
     devices = available_devices(args.device)
     if not devices:
