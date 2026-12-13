@@ -512,7 +512,8 @@ class VidSearch:
         return total
 
     # ---- search ----
-    def _ranked_search(self, sources, k, videos, window, t_min, t_max, sort, top_per_video, hybrid=False):
+    def _ranked_search(self, sources, k, videos, window, t_min, t_max, sort, top_per_video, hybrid=False, weights=None):
+        w = weights or {"visual": 1.0, "speech": 1.0, "text":1.0}
         fetch = k * 20 if videos else k * 5
         while True:
             hits = []
@@ -524,12 +525,18 @@ class VidSearch:
                     batch = [h for h in batch if match_video(h[1]["video"], videos)]
                 if t_min is not None or t_max is not None:
                     batch = [h for h in batch if time_overlaps(h[1], t_min, t_max)]
-                if hybrid and index is self.index:
-                    # A full keyword match should outrank the best visual frame.
-                    top = max((s for s, _ in batch), default=0)
-                    if tail is not None:
-                        tail = 0.8 * tail / top if top > 0 else 0.8
-                    batch = [(0.8 * s / top if top > 0 else 0.0, m) for s, m in batch]
+                if hybrid:
+                    if index is self.index:
+                        # A full keyword match should outrank the best visual frame.
+                        top = max((s for s, _ in batch), default=0)
+                        if tail is not None:
+                            tail = w["visual"] * (0.8 * tail / top if top > 0 else 0.8
+                        batch = [(w["visual"] * (0.8 * s / top) if top > 0 else 0.0, m) for s, m in batch]
+                    else:
+                        key = "speech" if index is self.transcript else "text"
+                        if tail is not None:
+                            tail = w[key] * tail
+                        batch = [(w[key] * s, m) for s, m in batch]
                 if tail is not None:
                     unseen_scores.append(tail)
                 hits.extend(batch)
@@ -555,7 +562,7 @@ class VidSearch:
 
     def search(self, query: str, k: int = 5, mode: str = "auto", videos: Optional[List[str]] = None,
                window: float = 3.0, t_min: Optional[float] = None, t_max: Optional[float] = None,
-               sort: str = "score", top_per_video: Optional[int] = None) -> List[dict]:
+               sort: str = "score", top_per_video: Optional[int] = None, weights: Optional[dict] = None) -> List[dict]:
         """mode: visual, speech, text (on-screen), hybrid, or auto (hybrid if any text index exists).
         videos: optional name/glob patterns; only hits from matching videos are returned.
         window: hits from the same video within `window` seconds are merged (best score kept).
@@ -563,6 +570,14 @@ class VidSearch:
         top_per_video: optional maximum number of hits from each video.
         sort: 'score' (default, best matches first) or 'time' (the top-k merged hits
         in chronological order by timestamp, then video name)."""
+        w = {"visual":1.0, "speech":1.0, "text":1.0}
+        if weights:
+            for key, val in weights.items():
+                if key not in w:
+                    raise ValueError(f"Unknown weight key '{key}'. Choose from: visual, speech, text.")
+                if val < 0:
+                    raise ValueError(f"Weight for '{key}' must be >= 0, got {val}.")
+                w[key] = float(val)
         if sort not in ("score", "time"):
             raise ValueError(f"Unknown sort '{sort}'. Use score or time.")
         if mode == "auto":
@@ -581,7 +596,7 @@ class VidSearch:
         if mode in ("text", "hybrid"):
             sources.append((self.screen_text, query))
         return self._ranked_search(sources, k, videos, window, t_min, t_max, sort, top_per_video,
-                                   hybrid=mode == "hybrid")
+                                   hybrid=mode == "hybrid", weights=w)
 
     def search_image(self, path: str, k: int = 5, videos: Optional[List[str]] = None,
                      window: float = 3.0, t_min: Optional[float] = None, t_max: Optional[float] = None,

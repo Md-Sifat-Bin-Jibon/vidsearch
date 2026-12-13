@@ -19,3 +19,4 @@ vidsearch search [QUERY] [--db INDEX] [-k RESULTS] [--mode MODE] [--json]
 - Hits from the same video that land within 3 seconds of each other are merged into one (best score wins). Change that with `--window SECONDS`, e.g. `--window 0` to keep every frame hit.
 - Results are sorted by score by default. Use `--sort time` to list the top matches in chronological order instead.
 - When the best score is very low, a `No strong match found` hint is printed to stderr with suggestions; `--json` output is never affected.
+- In `hybrid` mode, '--weights visual=1,speech=1,text=1' scales each source's score before merging (all default to '1').
