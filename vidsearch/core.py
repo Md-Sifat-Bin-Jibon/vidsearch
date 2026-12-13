@@ -5,6 +5,10 @@ import sys
 from collections import Counter, deque
 from queue import Empty
 from typing import List, Optional
+from urllib.parse import urlparse
+
+from .remote import DEFAULT_MAX_DOWNLOAD_MB, download_to_temp, is_url, remote_size
+from .youtube import download_youtube_to_temp, is_youtube_url
 
 try:
     from tqdm import tqdm
@@ -129,17 +133,25 @@ class VidSearch:
         self.videos = {}
 
     # ---- indexing ----
-    def add_video(self, path: str, verbose=True) -> int:
+    def add_video(self, path: str, verbose=True, source: Optional[str] = None) -> int:
+        """Index one local video file.
+
+        `source`, when given, replaces the file's absolute path as the video's
+        identity everywhere (frame metadata, transcripts, on-screen text and the
+        manifest). It is how a downloaded temp file is indexed under its original
+        http(s) URL (issue #91).
+        """
+        key = source if source is not None else os.path.abspath(path)
         buf, metas, n = [], [], 0
         ocr_state: dict = {}
         frames = self.extractor.frames(path)
         if verbose and tqdm is not None:
             # disable=None hides the bar when stderr is not a TTY (pipes, CI, --json)
-            frames = tqdm(frames, desc=os.path.basename(path), unit="frame", disable=None)
+            frames = tqdm(frames, desc=os.path.basename(key), unit="frame", disable=None)
         for t, img in frames:
-            self._read_screen_text(os.path.abspath(path), t, img, ocr_state)
+            self._read_screen_text(key, t, img, ocr_state)
             buf.append(img)
-            metas.append({"video": os.path.abspath(path), "t": t})
+            metas.append({"video": key, "t": t})
             if len(buf) >= self.batch_size:
                 self.index.add(self.encoder.encode_images(buf), metas)
                 n += len(buf)
@@ -147,10 +159,40 @@ class VidSearch:
         if buf:
             self.index.add(self.encoder.encode_images(buf), metas)
             n += len(buf)
-        self._finish_video(path, verbose)
+        self._finish_video(path, verbose, key=key)
         if verbose:
-            print(f"indexed {n} frames from {path}")
+            print(f"indexed {n} frames from {key}")
         return n
+
+    def add_url(self, url: str, verbose=True, max_download_mb: int = DEFAULT_MAX_DOWNLOAD_MB) -> int:
+        """Download a remote http(s) video to a temp file, index it, clean up (issue #91).
+
+        The URL itself — not the temp path — becomes the video's identity, so
+        search results, transcripts and the saved manifest all reference the
+        original source. The download honours `max_download_mb` and the temp file
+        is removed even when indexing or downloading fails.
+
+        YouTube URLs (issue #7) go through yt-dlp (the `vidsearch[yt]` extra) but
+        land in the same temp-file flow and are indexed under the same URL identity.
+        """
+        tmp = None
+        try:
+            if is_youtube_url(url):
+                tmp, nbytes = download_youtube_to_temp(url, max_mb=max_download_mb)
+            else:
+                suffix = os.path.splitext(urlparse(url).path)[1].lower()
+                if suffix not in VIDEO_EXT:
+                    suffix = ".mp4"
+                tmp, nbytes = download_to_temp(url, max_download_mb, suffix=suffix)
+            if verbose:
+                print(f"downloaded {nbytes} bytes from {url}")
+            return self.add_video(tmp, verbose=verbose, source=url)
+        finally:
+            if tmp is not None:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
 
     def _read_screen_text(self, video: str, t: float, img, state: dict) -> None:
         """OCR one frame if due; `state` carries the last read time and text of this video."""
@@ -161,10 +203,15 @@ class VidSearch:
             self.screen_text.add(video, t, t + self.ocr_every, text)
         state.update(t=t, text=text)
 
-    def _finish_video(self, path: str, verbose: bool) -> None:
-        """Per-video steps after the last frame: watermark cleanup and speech transcription."""
+    def _finish_video(self, path: str, verbose: bool, key: Optional[str] = None) -> None:
+        """Per-video steps after the last frame: watermark cleanup and speech transcription.
+
+        `key` is the video's identity (see add_video); it defaults to the file's
+        absolute path and is the URL when the video was indexed from a remote source.
+        """
+        key = key if key is not None else os.path.abspath(path)
         if self.ocr is not None:
-            wm = self._drop_watermark_words(os.path.abspath(path))
+            wm = self._drop_watermark_words(key)
             if verbose and wm["words"]:
                 print(
                     f"dropped {wm['words']} watermark word(s) and {wm['segments']} "
@@ -173,23 +220,33 @@ class VidSearch:
         if self.transcriber is not None:
             n_seg = 0
             for start, end, text in self.transcriber.segments(path):
-                self.transcript.add(os.path.abspath(path), start, end, text)
+                self.transcript.add(key, start, end, text)
                 n_seg += 1
             if verbose:
-                print(f"transcribed {n_seg} speech segments from {path}")
+                print(f"transcribed {n_seg} speech segments from {key}")
         try:  # tests (and torn files) may index paths the OS cannot stat; skip recording then
             st = os.stat(path)
         except OSError:
             st = None
         if st is not None:
-            self.videos[os.path.abspath(path)] = {"size": st.st_size, "mtime": st.st_mtime}
+            self.videos[key] = {"size": st.st_size, "mtime": st.st_mtime}
 
     def _already_indexed(self, path: str) -> bool:
         """True if `path` was fully indexed before and the file has not changed since.
 
         Older indexes have no manifest; every miss (no entry, different size or
         different mtime) means the video must be indexed again.
+
+        Remote http(s) videos have no stat-able file, so their manifest entry is
+        compared against the size the server currently reports (issue #91): a
+        server that will not (or cannot) say the size forces a re-index.
         """
+        if is_url(path):
+            rec = self.videos.get(path)
+            if not rec:
+                return False
+            size = remote_size(path)
+            return size is not None and rec.get("size") == size
         try:
             st = os.stat(path)
         except OSError:
@@ -243,8 +300,9 @@ class VidSearch:
         after = sum(1 for s in self.screen_text.segments if s["video"] == video)
         return {"words": words_removed, "segments": before - after}
 
-    def add_path(self, path: str, workers: int = 1, incremental: bool = False, save_to: Optional[str] = None) -> int:
-        """Index a video file or a folder of videos.
+    def add_path(self, path: str, workers: int = 1, incremental: bool = False, save_to: Optional[str] = None,
+                 max_download_mb: int = DEFAULT_MAX_DOWNLOAD_MB) -> int:
+        """Index a video file, a folder of videos, or a remote http(s) URL.
 
         With `incremental=True`, videos that are already in the manifest with the
         same size and mtime are skipped, so re-running on a folder only indexes
@@ -263,7 +321,16 @@ class VidSearch:
         With `workers >= 2`, frames are decoded for several videos in parallel
         (worker processes) while the encoder runs in this process; batches are
         encoded in folder order, so the saved index is identical to the serial run.
+
+        An `http://` or `https://` path is downloaded to a temp file (capped by
+        `max_download_mb`), indexed under its URL, and the temp file is removed
+        afterwards (issue #91).
         """
+        if is_url(path):
+            if incremental and self._already_indexed(path):
+                print(f"skipping {path} (already indexed, unchanged)")
+                return 0
+            return self.add_url(path, max_download_mb=max_download_mb)
         if os.path.isdir(path):
             videos = []
             for root, _, files in os.walk(path):

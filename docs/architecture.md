@@ -54,8 +54,9 @@ Searching runs the query through the same stores and merges the hits:
 1. **Extract.** The `fixed_fps` extractor (OpenCV) yields one frame per second
    by default (`--fps`); the `pyav` extractor (optional `vidsearch[pyav]`
    extra) samples timestamps with PyAV instead, and the `keyframes` extractor
-   (same extra) decodes only keyframes for faster indexing. Each frame carries its
-   timestamp `t`.
+   (same extra) decodes only keyframes for faster indexing. The `scene` extractor
+   (optional `vidsearch[scene]` extra) detects cuts with PySceneDetect and keeps
+   the middle frame of each scene. Each frame carries its timestamp `t`.
 2. **Encode.** SigLIP (via `open_clip`) embeds frames in batches of 32 into
    normalized vectors. The same encoder embeds the text query at search time,
    which is what makes cross-modal similarity possible.

@@ -13,11 +13,13 @@ dependencies = ["numpy", "pillow", "opencv-python", "torch", "open_clip_torch", 
 
 [project.optional-dependencies]
 pyav = ["av>=13"]
+scene = ["scenedetect>=0.6"]
 faiss = ["faiss-cpu"]
 chroma = ["chromadb"]
 lancedb = ["lancedb"]
 speech = ["faster-whisper"]
 ocr = ["easyocr"]
+yt = ["yt-dlp"]
 completion = ["argcomplete>=3"]
 dev = ["pytest", "pytest-cov", "ruff"]
 app = ["gradio==6.32.0"]
