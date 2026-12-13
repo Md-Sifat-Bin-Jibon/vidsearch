@@ -512,7 +512,8 @@ class VidSearch:
         return total
 
     # ---- search ----
-    def _ranked_search(self, sources, k, videos, window, t_min, t_max, sort, top_per_video, hybrid=False):
+    def _ranked_search(self, sources, k, videos, window, t_min, t_max, sort, top_per_video, hybrid=False, weights=None):
+        w = weights or {"visual": 1.0, "speech": 1.0, "text":1.0}
         fetch = k * 20 if videos else k * 5
         while True:
             hits = []
@@ -524,12 +525,18 @@ class VidSearch:
                     batch = [h for h in batch if match_video(h[1]["video"], videos)]
                 if t_min is not None or t_max is not None:
                     batch = [h for h in batch if time_overlaps(h[1], t_min, t_max)]
-                if hybrid and index is self.index:
-                    # A full keyword match should outrank the best visual frame.
-                    top = max((s for s, _ in batch), default=0)
-                    if tail is not None:
-                        tail = 0.8 * tail / top if top > 0 else 0.8
-                    batch = [(0.8 * s / top if top > 0 else 0.0, m) for s, m in batch]
+                if hybrid:
+                    if index is self.index:
+                        # A full keyword match should outrank the best visual frame.
+                        top = max((s for s, _ in batch), default=0)
+                        if tail is not None:
+                            tail = w["visual"] * (0.8 * tail / top if top > 0 else 0.8
+                        batch = [(w["visual"] * (0.8 * s / top) if top > 0 else 0.0, m) for s, m in batch]
+                    else:
+                        key = "speech" if index is self.transcript else "text"
+                        if tail is not None:
+                            tail = w[key] * tail
+                        batch = [(w[key] * s, m) for s, m in batch]
                 if tail is not None:
                     unseen_scores.append(tail)
                 hits.extend(batch)
