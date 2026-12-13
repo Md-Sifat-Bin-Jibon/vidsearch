@@ -9,7 +9,7 @@ os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
 os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 
 from . import doctor
-from .cli_flags import _shared, register_all
+from .cli_flags import _shared, query, register_all
 from .core import VidSearch, fmt_ts
 from .export import ensure_ffmpeg, export_clips, write_csv, write_srt
 from .registry import OCRS, TRANSCRIBERS, get
@@ -218,6 +218,8 @@ def main(argv=None):
             if a.top_per_video < 1:
                 raise SystemExit("--top-per-video must be at least 1")
             options["top_per_video"] = a.top_per_video
+        if a.weights:
+            options["weights"] = query.parse_weights(a.weights)
         if a.window < 0:
             raise SystemExit(f"--window must be >= 0 (hits merge within this many seconds), got {a.window:g}")
         if a.t_from is not None and a.t_to is not None and a.t_from > a.t_to:
