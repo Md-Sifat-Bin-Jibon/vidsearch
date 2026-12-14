@@ -127,10 +127,22 @@ def test_last_page_and_offset_past_end(monkeypatch, capsys):
     assert fake.requested == [30]
     assert page == fake.hits[20:25]
 
-    empty_index = _FakeIndex()
-    empty_page = _json(monkeypatch, capsys, empty_index, ["search", "q", "-k", "5", "--offset", "99", "--json"])
-    assert empty_index.requested == [104]
+    # Offset exactly at the result count is an empty page, not a crash.
+    exact_end = _FakeIndex()
+    exact_end_page = _json(monkeypatch, capsys, exact_end, ["search", "q", "-k", "5", "--offset", "25", "--json"])
+    assert exact_end.requested == [30]
+    assert exact_end_page == []
+
+    past_end = _FakeIndex()
+    empty_page = _json(monkeypatch, capsys, past_end, ["search", "q", "-k", "5", "--offset", "99", "--json"])
+    assert past_end.requested == [104]
     assert empty_page == []
+
+    # A positive offset over an empty index also returns an empty page.
+    no_hits = _FakeIndex(count=0)
+    no_hits_page = _json(monkeypatch, capsys, no_hits, ["search", "q", "-k", "5", "--offset", "5", "--json"])
+    assert no_hits.requested == [10]
+    assert no_hits_page == []
 
     _use(monkeypatch, _FakeIndex())
     cli.main(["search", "q", "--offset", "99"])
@@ -252,7 +264,7 @@ def test_offset_applies_after_filters(monkeypatch, capsys):
         mode="visual",
         window=0,
         videos=["short.mp4"],
-        t_min=20,
+        t_min=40,
         t_max=60,
     )[1:3]
     page = _json(
@@ -267,7 +279,7 @@ def test_offset_applies_after_filters(monkeypatch, capsys):
             "--video",
             "short.mp4",
             "--from",
-            "20",
+            "40",
             "--to",
             "60",
             "-k",
@@ -280,6 +292,9 @@ def test_offset_applies_after_filters(monkeypatch, capsys):
         ],
     )
     assert page == expected
+    # t=20 ranks above t=50/60 for short.mp4; dropping --from/--to would
+    # return [50, 60] instead, so this assertion detects lost time filters.
+    assert [hit["t"] for hit in page] == [60.0]
 
 
 def test_offset_works_for_image_search(monkeypatch, capsys, tmp_path):
