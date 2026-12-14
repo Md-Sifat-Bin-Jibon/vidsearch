@@ -62,8 +62,15 @@ def ffmpeg_info() -> Dict[str, Optional[str]]:
     version = None
     if path:
         try:
-            out = subprocess.run([path, "-version"], capture_output=True, text=True, timeout=10).stdout or ""
-            words = (out.splitlines() or [""])[0].split()
+            out = subprocess.run([path, "-version"], capture_output=True, timeout=10).stdout or b""
+            if isinstance(out, bytes):
+                first = out.split(b"\n", 1)[0].rstrip(b"\r")
+                try:
+                    words = first.decode("utf-8").split()
+                except UnicodeDecodeError:
+                    words = []
+            else:
+                words = (out.splitlines() or [""])[0].split()
             if words[:2] == ["ffmpeg", "version"] and len(words) > 2:
                 version = words[2]
         except (OSError, subprocess.SubprocessError, UnicodeDecodeError):

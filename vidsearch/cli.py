@@ -5,7 +5,6 @@ import io
 import json
 import os
 import sys
-import tempfile
 from urllib.request import pathname2url
 
 os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
@@ -156,26 +155,69 @@ def _write_outputs(res, args):
 
 @contextlib.contextmanager
 def _quiet_stdout():
-    """Keep probe chatter out of --json stdout, including raw writes to file descriptor 1."""
-    saved_stdout = sys.stdout
-    try:
-        sys.stdout.flush()
-        saved_fd = os.dup(1)
-    except (OSError, ValueError):
-        with contextlib.redirect_stdout(io.StringIO()):
-            yield
-        return
-    try:
-        with tempfile.TemporaryFile(mode="w+b") as sink:
-            os.dup2(sink.fileno(), 1)
+    """Keep probe output off stdout (Python-level and fd 1) without temp files."""
+    orig_stdout = sys.stdout
+    if orig_stdout is not None:
+        flush = getattr(orig_stdout, "flush", None)
+        if flush is not None:
             try:
-                yield
-            finally:
-                sys.stdout.flush()
-                sys.stdout = saved_stdout
-                os.dup2(saved_fd, 1)
+                flush()
+            except (OSError, ValueError):
+                pass
+
+    saved_fd = None
+    devnull_fd = None
+    try:
+        saved_fd = os.dup(1)
+        devnull_fd = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull_fd, 1)
+    except (OSError, ValueError):
+        if saved_fd is not None:
+            try:
+                os.close(saved_fd)
+            except OSError:
+                pass
+            saved_fd = None
+        if devnull_fd is not None and devnull_fd != 1:
+            try:
+                os.close(devnull_fd)
+            except OSError:
+                pass
+        devnull_fd = None
+    else:
+        if devnull_fd != 1:
+            try:
+                os.close(devnull_fd)
+            except OSError:
+                pass
+            devnull_fd = None
+
+    quiet = None
+    try:
+        quiet = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", errors="replace", write_through=True)
+        sys.stdout = quiet
+    except Exception:
+        quiet = None
+
+    try:
+        yield
     finally:
-        os.close(saved_fd)
+        sys.stdout = orig_stdout
+        if saved_fd is not None:
+            try:
+                os.dup2(saved_fd, 1)
+            except OSError:
+                pass
+            finally:
+                try:
+                    os.close(saved_fd)
+                except OSError:
+                    pass
+        if quiet is not None:
+            try:
+                quiet.close()
+            except Exception:
+                pass
 
 
 def main(argv=None):

@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import textwrap
 import types
 from pathlib import Path
@@ -122,6 +123,29 @@ def test_ffmpeg_version_is_parsed(monkeypatch):
         doctor.subprocess, "run", lambda cmd, **kwargs: subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
     )
     assert doctor.ffmpeg_info() == {"path": "/usr/bin/ffmpeg", "version": "7.1"}
+
+
+def test_ffmpeg_version_is_parsed_from_bytes(monkeypatch):
+    out = b"ffmpeg version 7.1 Copyright (c) 2000-2026 the FFmpeg developers\r\nbuilt with \xff\n"
+    monkeypatch.setattr(doctor.shutil, "which", lambda name: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(
+        doctor.subprocess, "run", lambda cmd, **kwargs: subprocess.CompletedProcess(cmd, 0, stdout=out, stderr=b"")
+    )
+    assert doctor.ffmpeg_info() == {"path": "/usr/bin/ffmpeg", "version": "7.1"}
+
+
+def test_ffmpeg_real_invalid_bytes_do_not_print_a_traceback(monkeypatch, capfd):
+    real_run = subprocess.run
+
+    def fake_ffmpeg(cmd, **kwargs):
+        return real_run([sys.executable, "-c", "import os; os.write(1, bytes([255]))"], **kwargs)
+
+    monkeypatch.setattr(doctor.shutil, "which", lambda name: "qa-ffmpeg")
+    monkeypatch.setattr(doctor.subprocess, "run", fake_ffmpeg)
+    assert doctor.ffmpeg_info() == {"path": "qa-ffmpeg", "version": None}
+    captured = capfd.readouterr()
+    assert "Traceback" not in captured.err
+    assert "UnicodeDecodeError" not in captured.err
 
 
 def test_ffmpeg_that_cannot_run_still_reports_its_path(monkeypatch):
@@ -385,6 +409,71 @@ def test_doctor_json_prints_one_parseable_object(monkeypatch, capsys):
     monkeypatch.setattr(cli.doctor, "collect", lambda: info)
     cli.main(["doctor", "--json"])
     assert json.loads(capsys.readouterr().out) == doctor.json_info(info)
+
+
+def test_doctor_json_quarantines_probe_stdout_in_process(monkeypatch, capsys):
+    info = _info()
+
+    def noisy_collect():
+        print("print-banner")
+        sys.stdout.buffer.write(b"binary-banner\n")
+        os.write(1, b"fd-banner\n")
+        return info
+
+    monkeypatch.setattr(cli.doctor, "collect", noisy_collect)
+    cli.main(["doctor", "--json"])
+    out = capsys.readouterr().out
+    assert json.loads(out) == doctor.json_info(info)
+    assert "banner" not in out
+
+
+def test_doctor_json_works_without_temp_files(monkeypatch, capsys):
+    def unavailable(*args, **kwargs):
+        raise PermissionError("temp unavailable")
+
+    monkeypatch.setattr(tempfile, "TemporaryFile", unavailable)
+    info = _info()
+    monkeypatch.setattr(cli.doctor, "collect", lambda: info)
+    cli.main(["doctor", "--json"])
+    assert json.loads(capsys.readouterr().out) == doctor.json_info(info)
+
+
+def test_doctor_json_still_captures_python_output_when_fd_setup_fails(monkeypatch, capsys):
+    def broken_dup(fd):
+        raise OSError("fd 1 unavailable")
+
+    monkeypatch.setattr(
+        cli,
+        "os",
+        types.SimpleNamespace(
+            dup=broken_dup,
+            open=os.open,
+            O_WRONLY=os.O_WRONLY,
+            devnull=os.devnull,
+            dup2=os.dup2,
+            close=os.close,
+        ),
+    )
+    info = _info()
+
+    def noisy_collect():
+        print("print-banner")
+        sys.stdout.buffer.write(b"binary-banner\n")
+        return info
+
+    monkeypatch.setattr(cli.doctor, "collect", noisy_collect)
+    cli.main(["doctor", "--json"])
+    out = capsys.readouterr().out
+    assert json.loads(out) == doctor.json_info(info)
+    assert "banner" not in out
+
+
+def test_doctor_output_tolerates_missing_stdout(monkeypatch):
+    info = _info()
+    monkeypatch.setattr(cli.doctor, "collect", lambda: info)
+    monkeypatch.setattr(sys, "stdout", None)
+    cli.main(["doctor", "--json"])
+    cli.main(["doctor"])
 
 
 def test_doctor_json_quarantines_probe_stdout(tmp_path):
