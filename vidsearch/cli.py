@@ -151,6 +151,13 @@ def _write_outputs(res, args):
             print(f"saved {path}", file=sys.stderr)
 
 
+def _page(results, k, offset):
+    """Return the requested page of a result list."""
+    if offset:
+        return results[offset:offset + k]
+    return results
+
+
 def main(argv=None):
     _use_utf8_output()
     p = argparse.ArgumentParser(prog="vidsearch", description="Search inside videos with natural language.")
@@ -209,6 +216,8 @@ def main(argv=None):
     elif a.cmd == "doctor":
         print(doctor.render(doctor.collect()))
     else:
+        if a.offset < 0:
+            raise SystemExit(f"--offset must be >= 0, got {a.offset}")
         if a.image and a.query:
             raise SystemExit("Give either a text query or --image, not both.")
         if a.image and not os.path.isfile(a.image):
@@ -227,9 +236,10 @@ def main(argv=None):
             )
         if a.export:
             ensure_ffmpeg()
+        request_k = a.k + a.offset
         vs = VidSearch.load(a.db)
         if a.image:
-            res = vs.search_image(a.image, a.k, **options)
+            res = _page(vs.search_image(a.image, request_k, **options), a.k, a.offset)
             _print_results(res, a.json, links=not a.no_links)
             _export(res, a.export)
             _write_outputs(res, a)
@@ -240,7 +250,7 @@ def main(argv=None):
             return
         queries = [a.query] if a.query else iter(lambda: input("query> ").strip(), "")
         for q in queries:
-            res = vs.search(q, a.k, mode=a.mode, **options)
+            res = _page(vs.search(q, request_k, mode=a.mode, **options), a.k, a.offset)
             _print_results(res, a.json, links=not a.no_links)
             _export(res, a.export)
             _write_outputs(res, a)
