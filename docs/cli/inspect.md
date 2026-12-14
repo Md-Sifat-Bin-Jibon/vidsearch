@@ -31,6 +31,7 @@ vidsearch doctor [--json]
 | `versions.python` | string | Python interpreter version. |
 | `versions.torch` | string or null | Torch version; null when Torch is missing or broken. |
 | `versions.cuda_build` | string or null | CUDA version Torch was built with; null when unknown or Torch is missing/broken. |
+| `versions.ffmpeg` | string or null | FFmpeg version; null when FFmpeg is absent, cannot be run, or its output cannot be read/parsed. |
 | `torch_status` | string | `ok`, `missing`, or `broken`. |
 | `devices.cuda` | boolean | Whether Torch reports CUDA as available. |
 | `devices.mps` | boolean | Whether Torch reports MPS as available. |
@@ -38,42 +39,24 @@ vidsearch doctor [--json]
 | `extras` | object | Boolean per optional extra: `pyav`, `scene`, `faiss`, `chroma`, `speech`, `ocr`, `app`. |
 | `cache.bytes` | integer or null | Bytes under the model cache; `null` when the folder does not exist, `0` when it is empty. |
 
-`versions.cuda_build` records what Torch was built for, not whether CUDA works now: a CUDA build on a machine without a usable GPU reports `devices.cuda: false`. When Torch is missing, `torch_status` is `missing`; when it is installed but probing fails, it is `broken`. In both cases the device flags are `false`, device/CUDA-version fields are `null`, and the other independent diagnostics are still reported.
+`versions.cuda_build` records what Torch was built for, not whether CUDA works now: a CUDA build on a machine without a usable GPU reports `devices.cuda: false`. A module that cannot be found is `missing`; any error during discovery, import or probing is `broken`. In both cases the device flags are `false`, device/CUDA-version fields are `null`, and the other independent diagnostics are still reported. `extras` reports whether each optional module can be discovered, not whether it imports or runs correctly.
+
+In JSON mode, diagnostic output produced while probing is kept off stdout so the output remains a single parseable object. `--json` does not change the exit code for diagnostic findings.
 
 Example:
 
 ```json
 {
   "schema_version": 1,
-  "versions": {
-    "vidsearch": "0.2.0",
-    "python": "3.12.1",
-    "torch": "2.5.0",
-    "cuda_build": "12.4",
-    "ffmpeg": "7.1"
-  },
+  "versions": {"vidsearch": "0.2.0", "python": "3.12.1", "torch": "2.5.0", "cuda_build": "12.4", "ffmpeg": "7.1"},
   "torch_status": "ok",
-  "devices": {
-    "cuda": false,
-    "mps": false,
-    "cuda_device": null
-  },
-  "extras": {
-    "pyav": false,
-    "scene": false,
-    "faiss": false,
-    "chroma": false,
-    "speech": false,
-    "ocr": false,
-    "app": false
-  },
-  "cache": {
-    "bytes": 0
-  }
+  "devices": {"cuda": false, "mps": false, "cuda_device": null},
+  "extras": {"pyav": false, "scene": false, "faiss": false, "chroma": false, "speech": false, "ocr": false, "app": false},
+  "cache": {"bytes": 0}
 }
 ```
 
-Compatibility: v1 allows new fields and new `extras` keys, so scripts should ignore unknown fields. Removing, renaming or moving existing fields, or changing their types, units or null semantics, requires a new `schema_version`. Key order and whitespace are not part of the contract.
+Compatibility: v1 allows new fields and new `extras` keys, so scripts should ignore unknown fields. Removing, renaming or moving existing fields, changing their types, units or null semantics, or changing the allowed `torch_status` enum values, requires a new `schema_version`. Key order and whitespace are not part of the contract.
 
 Script example:
 

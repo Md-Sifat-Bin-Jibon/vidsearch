@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+import textwrap
 import types
 from pathlib import Path
 
@@ -49,6 +50,8 @@ def _bare_environment(monkeypatch, tmp_path):
         monkeypatch.setitem(sys.modules, module, None)
     monkeypatch.setitem(sys.modules, "torch", None)
     monkeypatch.setattr(doctor.shutil, "which", lambda name: None)
+    for var in ("VIDSEARCH_CACHE", "HF_HUB_CACHE", "HF_HOME", "XDG_CACHE_HOME"):
+        monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
 
 
@@ -88,12 +91,21 @@ def test_broken_torch_is_reported_not_raised(monkeypatch):
     assert "driver exploded" in doctor.torch_info()["error"]
 
 
-def test_torch_discovery_error_is_reported_not_raised(monkeypatch):
-    def boom(name):
-        raise RuntimeError("meta finder broke")
+@pytest.mark.parametrize("error", [RuntimeError("meta finder broke"), ImportError("parent package broke")])
+def test_torch_discovery_error_is_reported_not_raised(error, monkeypatch):
+    monkeypatch.delitem(sys.modules, "torch", raising=False)
 
-    monkeypatch.setattr(doctor, "_has_module", boom)
-    assert "meta finder broke" in doctor.torch_info()["error"]
+    def boom(name):
+        raise error
+
+    monkeypatch.setattr(doctor.importlib.util, "find_spec", boom)
+    assert type(error).__name__ in doctor.torch_info()["error"]
+
+
+def test_torch_absent_from_find_spec_is_none(monkeypatch):
+    monkeypatch.delitem(sys.modules, "torch", raising=False)
+    monkeypatch.setattr(doctor.importlib.util, "find_spec", lambda name: None)
+    assert doctor.torch_info() is None
 
 
 # ---- ffmpeg ----
@@ -121,6 +133,25 @@ def test_ffmpeg_that_cannot_run_still_reports_its_path(monkeypatch):
     assert doctor.ffmpeg_info() == {"path": "/usr/bin/ffmpeg", "version": None}
 
 
+def test_ffmpeg_undecodable_output_reports_path_without_version(monkeypatch):
+    def undecodable(cmd, **kwargs):
+        raise UnicodeDecodeError("gbk", b"\xff", 0, 1, "invalid byte")
+
+    monkeypatch.setattr(doctor.shutil, "which", lambda name: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(doctor.subprocess, "run", undecodable)
+    assert doctor.ffmpeg_info() == {"path": "/usr/bin/ffmpeg", "version": None}
+
+
+def test_ffmpeg_missing_stdout_reports_path_without_version(monkeypatch):
+    monkeypatch.setattr(doctor.shutil, "which", lambda name: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(
+        doctor.subprocess,
+        "run",
+        lambda cmd, **kwargs: subprocess.CompletedProcess(cmd, 0, stdout=None, stderr=""),
+    )
+    assert doctor.ffmpeg_info() == {"path": "/usr/bin/ffmpeg", "version": None}
+
+
 # ---- extras ----
 
 
@@ -133,6 +164,12 @@ def test_extras_follow_installed_modules(monkeypatch):
 
 
 # ---- model cache ----
+
+
+def test_cache_dir_prefers_vidsearch_cache(monkeypatch, tmp_path):
+    monkeypatch.setenv("VIDSEARCH_CACHE", str(tmp_path / "vid"))
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
+    assert doctor.hf_cache_dir() == str(tmp_path / "vid" / "open_clip")
 
 
 def test_cache_dir_honours_hf_hub_cache(monkeypatch, tmp_path):
@@ -350,18 +387,58 @@ def test_doctor_json_prints_one_parseable_object(monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out) == doctor.json_info(info)
 
 
-def test_doctor_json_quarantines_probe_stdout(monkeypatch, capsys):
-    info = _info()
+def test_doctor_json_quarantines_probe_stdout(tmp_path):
+    script = tmp_path / "noisy_doctor.py"
+    script.write_text(
+        textwrap.dedent(
+            """
+            import os
+            import sys
 
-    def noisy_collect():
-        print("torch import banner")
-        return info
+            from vidsearch import cli, doctor
 
-    monkeypatch.setattr(cli.doctor, "collect", noisy_collect)
-    cli.main(["doctor", "--json"])
-    out = capsys.readouterr().out
-    assert json.loads(out) == doctor.json_info(info)
-    assert "banner" not in out
+            info = {
+                "version": "test",
+                "python": {"version": "3.11", "executable": sys.executable},
+                "platform": "test",
+                "torch": {"version": "2.5.0", "cuda_build": "12.4", "cuda": True,
+                          "cuda_device": "FakeGPU", "mps": False},
+                "ffmpeg": {"path": "/ffmpeg", "version": "7.1"},
+                "extras": {name: False for name in doctor.EXTRAS},
+                "cache": {"path": "/cache", "bytes": 0},
+            }
+
+            def noisy():
+                print("print-banner")
+                sys.stdout.buffer.write(b"binary-banner\\n")
+                os.write(1, b"fd-banner\\n")
+                return info
+
+            doctor.collect = noisy
+            cli.main(["doctor", "--json"])
+            """
+        ).strip()
+        + "\n",
+        encoding="utf-8",
+    )
+    repo_root = Path(__file__).resolve().parents[1]
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(repo_root)
+    env["VIDSEARCH_CACHE"] = str(tmp_path / "cache")
+    proc = subprocess.run(
+        [sys.executable, str(script)],
+        cwd=repo_root,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    data = json.loads(proc.stdout)
+    assert data["versions"]["torch"] == "2.5.0"
+    assert data["devices"]["cuda"] is True
+    assert "banner" not in proc.stdout
 
 
 def test_doctor_help_lists_json(capsys):
@@ -369,6 +446,22 @@ def test_doctor_help_lists_json(capsys):
         cli.main(["doctor", "--help"])
     assert exc.value.code == 0
     assert "--json" in capsys.readouterr().out
+
+
+def test_doctor_survives_undecodable_ffmpeg_in_both_modes(monkeypatch, capsys):
+    def undecodable(cmd, **kwargs):
+        raise UnicodeDecodeError("gbk", b"\xff", 0, 1, "invalid byte")
+
+    monkeypatch.setattr(doctor.shutil, "which", lambda name: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(doctor.subprocess, "run", undecodable)
+    cli.main(["doctor", "--json"])
+    data = json.loads(capsys.readouterr().out)
+    assert data["versions"]["ffmpeg"] is None
+
+    cli.main(["doctor"])
+    out = capsys.readouterr().out
+    assert "ffmpeg" in out
+    assert "found" in out
 
 
 def test_python_m_doctor_json_runs_clean(tmp_path):

@@ -5,6 +5,7 @@ import io
 import json
 import os
 import sys
+import tempfile
 from urllib.request import pathname2url
 
 os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
@@ -153,6 +154,30 @@ def _write_outputs(res, args):
             print(f"saved {path}", file=sys.stderr)
 
 
+@contextlib.contextmanager
+def _quiet_stdout():
+    """Keep probe chatter out of --json stdout, including raw writes to file descriptor 1."""
+    saved_stdout = sys.stdout
+    try:
+        sys.stdout.flush()
+        saved_fd = os.dup(1)
+    except (OSError, ValueError):
+        with contextlib.redirect_stdout(io.StringIO()):
+            yield
+        return
+    try:
+        with tempfile.TemporaryFile(mode="w+b") as sink:
+            os.dup2(sink.fileno(), 1)
+            try:
+                yield
+            finally:
+                sys.stdout.flush()
+                sys.stdout = saved_stdout
+                os.dup2(saved_fd, 1)
+    finally:
+        os.close(saved_fd)
+
+
 def main(argv=None):
     _use_utf8_output()
     p = argparse.ArgumentParser(prog="vidsearch", description="Search inside videos with natural language.")
@@ -211,8 +236,7 @@ def main(argv=None):
         _show_info(a.db)
     elif a.cmd == "doctor":
         if a.json:
-            # Probe imports (notably torch) can write to stdout; keep --json machine-readable.
-            with contextlib.redirect_stdout(io.StringIO()):
+            with _quiet_stdout():
                 info = doctor.collect()
             print(json.dumps(doctor.json_info(info), indent=2))
         else:

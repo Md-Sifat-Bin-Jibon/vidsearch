@@ -33,11 +33,16 @@ def _has_module(name: str) -> bool:
 
 
 def torch_info() -> Optional[dict]:
-    """None if torch is not installed, {"error": ...} if it is installed but cannot be probed, else its facts."""
+    """None if torch is absent, {"error": ...} if discovery/import/probing fails, else its facts."""
     try:
-        if not _has_module("torch"):
-            return None
-        torch = importlib.import_module("torch")
+        if "torch" in sys.modules:
+            torch = sys.modules["torch"]
+            if torch is None:
+                return None
+        else:
+            if importlib.util.find_spec("torch") is None:
+                return None
+            torch = importlib.import_module("torch")
         cuda = bool(torch.cuda.is_available())
         mps = getattr(torch.backends, "mps", None)
         return {
@@ -52,16 +57,16 @@ def torch_info() -> Optional[dict]:
 
 
 def ffmpeg_info() -> Dict[str, Optional[str]]:
-    """Where ffmpeg is on PATH and which version it reports (version is None if it cannot be run)."""
+    """Where ffmpeg is on PATH and the version it reports (None if it cannot be run or read)."""
     path = shutil.which("ffmpeg")
     version = None
     if path:
         try:
-            out = subprocess.run([path, "-version"], capture_output=True, text=True, timeout=10).stdout
+            out = subprocess.run([path, "-version"], capture_output=True, text=True, timeout=10).stdout or ""
             words = (out.splitlines() or [""])[0].split()
             if words[:2] == ["ffmpeg", "version"] and len(words) > 2:
                 version = words[2]
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
             pass
     return {"path": path, "version": version}
 

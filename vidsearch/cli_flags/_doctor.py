@@ -1,7 +1,7 @@
 """Flags for the `doctor` subcommand."""
+import argparse
 
-ORDER = 90
 
-
-def register(parser) -> None:
+def register(parser: argparse.ArgumentParser) -> None:
+    """Add doctor-only flags to its parser."""
     parser.add_argument("--json", action="store_true", help="print a stable JSON object for scripting")
