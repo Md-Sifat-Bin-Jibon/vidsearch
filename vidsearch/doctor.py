@@ -34,9 +34,9 @@ def _has_module(name: str) -> bool:
 
 def torch_info() -> Optional[dict]:
     """None if torch is not installed, {"error": ...} if it is installed but cannot be probed, else its facts."""
-    if not _has_module("torch"):
-        return None
     try:
+        if not _has_module("torch"):
+            return None
         torch = importlib.import_module("torch")
         cuda = bool(torch.cuda.is_available())
         mps = getattr(torch.backends, "mps", None)
@@ -68,7 +68,13 @@ def ffmpeg_info() -> Dict[str, Optional[str]]:
 
 def extras_status() -> Dict[str, bool]:
     """Which optional extras are installed (looked up without importing them)."""
-    return {name: _has_module(module) for name, module in EXTRAS.items()}
+    status: Dict[str, bool] = {}
+    for name, module in EXTRAS.items():
+        try:
+            status[name] = _has_module(module)
+        except Exception:
+            status[name] = False
+    return status
 
 
 def hf_cache_dir() -> str:
@@ -118,6 +124,37 @@ def collect() -> dict:
         "ffmpeg": ffmpeg_info(),
         "extras": extras_status(),
         "cache": {"path": cache, "bytes": dir_size(cache)},
+    }
+
+
+def json_info(info: dict) -> dict:
+    """Map collect() facts to the stable machine-readable doctor schema (v1)."""
+    torch = info["torch"]
+    if torch is None:
+        torch_status = "missing"
+    elif torch.get("error"):
+        torch_status = "broken"
+    else:
+        torch_status = "ok"
+    torch_facts = torch if torch_status == "ok" else {}
+    cuda = bool(torch_facts.get("cuda"))
+    return {
+        "schema_version": 1,
+        "versions": {
+            "vidsearch": info["version"],
+            "python": info["python"]["version"],
+            "torch": torch_facts.get("version"),
+            "cuda_build": torch_facts.get("cuda_build"),
+            "ffmpeg": info["ffmpeg"]["version"],
+        },
+        "torch_status": torch_status,
+        "devices": {
+            "cuda": cuda,
+            "mps": bool(torch_facts.get("mps")),
+            "cuda_device": torch_facts.get("cuda_device") if cuda else None,
+        },
+        "extras": {name: bool(info["extras"].get(name, False)) for name in EXTRAS},
+        "cache": {"bytes": info["cache"]["bytes"]},
     }
 
 

@@ -1,8 +1,10 @@
 """`vidsearch doctor`: diagnostics that must never crash and never touch a model."""
+import json
 import os
 import subprocess
 import sys
 import types
+from pathlib import Path
 
 import pytest
 
@@ -25,7 +27,15 @@ def _info(**overrides):
         "platform": "Linux-test",
         "torch": {"version": "2.5.0", "cuda_build": None, "cuda": False, "cuda_device": None, "mps": False},
         "ffmpeg": {"path": "/usr/bin/ffmpeg", "version": "7.1"},
-        "extras": {"pyav": True, "faiss": False, "chroma": False, "speech": True, "ocr": False, "app": False},
+        "extras": {
+            "pyav": True,
+            "scene": False,
+            "faiss": False,
+            "chroma": False,
+            "speech": True,
+            "ocr": False,
+            "app": False,
+        },
         "cache": {"path": "/home/u/.cache/huggingface/hub", "bytes": 800 * 1024 * 1024},
     }
     info.update(overrides)
@@ -76,6 +86,14 @@ def test_broken_torch_is_reported_not_raised(monkeypatch):
     torch.cuda.is_available = boom
     monkeypatch.setitem(sys.modules, "torch", torch)
     assert "driver exploded" in doctor.torch_info()["error"]
+
+
+def test_torch_discovery_error_is_reported_not_raised(monkeypatch):
+    def boom(name):
+        raise RuntimeError("meta finder broke")
+
+    monkeypatch.setattr(doctor, "_has_module", boom)
+    assert "meta finder broke" in doctor.torch_info()["error"]
 
 
 # ---- ffmpeg ----
@@ -158,6 +176,109 @@ def test_dir_size_of_missing_folder_is_none(tmp_path):
     assert doctor.dir_size(str(tmp_path / "nope")) is None
 
 
+def test_dir_size_of_empty_folder_is_zero(tmp_path):
+    assert doctor.dir_size(str(tmp_path)) == 0
+
+
+def test_extras_status_survives_discovery_errors(monkeypatch):
+    real_has_module = doctor._has_module
+
+    def flaky(name):
+        if name == "faiss":
+            raise RuntimeError("broken meta path finder")
+        return real_has_module(name)
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.ModuleType("faster_whisper"))
+    monkeypatch.setattr(doctor, "_has_module", flaky)
+    extras = doctor.extras_status()
+    assert extras["faiss"] is False
+    assert extras["speech"] is True
+    assert set(extras) == set(doctor.EXTRAS)
+
+
+# ---- JSON contract ----
+
+
+def test_json_info_matches_the_documented_contract():
+    data = doctor.json_info(_info())
+    assert set(data) == {"schema_version", "versions", "torch_status", "devices", "extras", "cache"}
+    assert data["schema_version"] == 1
+    assert data["versions"] == {
+        "vidsearch": "0.2.0",
+        "python": "3.12.1",
+        "torch": "2.5.0",
+        "cuda_build": None,
+        "ffmpeg": "7.1",
+    }
+    assert data["torch_status"] == "ok"
+    assert data["devices"] == {"cuda": False, "mps": False, "cuda_device": None}
+    assert data["extras"] == {
+        "pyav": True,
+        "scene": False,
+        "faiss": False,
+        "chroma": False,
+        "speech": True,
+        "ocr": False,
+        "app": False,
+    }
+    assert data["cache"] == {"bytes": 800 * 1024 * 1024}
+    assert "path" not in data["cache"]
+
+
+@pytest.mark.parametrize(
+    ("torch", "status", "devices", "version", "cuda_build"),
+    [
+        (None, "missing", {"cuda": False, "mps": False, "cuda_device": None}, None, None),
+        ({"error": "RuntimeError: boom"}, "broken", {"cuda": False, "mps": False, "cuda_device": None}, None, None),
+        (
+            {"version": "2.5.0", "cuda_build": None, "cuda": False, "cuda_device": None, "mps": False},
+            "ok",
+            {"cuda": False, "mps": False, "cuda_device": None},
+            "2.5.0",
+            None,
+        ),
+        (
+            {"version": "2.5.0", "cuda_build": "12.4", "cuda": True, "cuda_device": "FakeGPU", "mps": False},
+            "ok",
+            {"cuda": True, "mps": False, "cuda_device": "FakeGPU"},
+            "2.5.0",
+            "12.4",
+        ),
+        (
+            {"version": "2.5.0", "cuda_build": None, "cuda": False, "cuda_device": None, "mps": True},
+            "ok",
+            {"cuda": False, "mps": True, "cuda_device": None},
+            "2.5.0",
+            None,
+        ),
+        (
+            {"version": "2.5.0", "cuda_build": "12.4", "cuda": False, "cuda_device": None, "mps": False},
+            "ok",
+            {"cuda": False, "mps": False, "cuda_device": None},
+            "2.5.0",
+            "12.4",
+        ),
+    ],
+)
+def test_json_info_torch_status_and_devices(torch, status, devices, version, cuda_build):
+    data = doctor.json_info(_info(torch=torch))
+    assert data["torch_status"] == status
+    assert data["devices"] == devices
+    assert data["versions"]["torch"] == version
+    assert data["versions"]["cuda_build"] == cuda_build
+
+
+def test_json_info_keeps_missing_ffmpeg_and_cache_nullable():
+    info = _info(
+        ffmpeg={"path": "/usr/bin/ffmpeg", "version": None},
+        cache={"path": "/c", "bytes": None},
+    )
+    data = doctor.json_info(info)
+    assert data["versions"]["ffmpeg"] is None
+    assert data["cache"]["bytes"] is None
+    assert doctor.json_info(_info(cache={"path": "/c", "bytes": 0}))["cache"]["bytes"] == 0
+
+
 # ---- report ----
 
 
@@ -213,6 +334,60 @@ def test_doctor_command_prints_the_report(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "python" in out
     assert "optional extras" in out
+
+
+def test_doctor_human_output_is_unchanged(monkeypatch, capsys):
+    info = _info()
+    monkeypatch.setattr(cli.doctor, "collect", lambda: info)
+    cli.main(["doctor"])
+    assert capsys.readouterr().out == doctor.render(info) + "\n"
+
+
+def test_doctor_json_prints_one_parseable_object(monkeypatch, capsys):
+    info = _info()
+    monkeypatch.setattr(cli.doctor, "collect", lambda: info)
+    cli.main(["doctor", "--json"])
+    assert json.loads(capsys.readouterr().out) == doctor.json_info(info)
+
+
+def test_doctor_json_quarantines_probe_stdout(monkeypatch, capsys):
+    info = _info()
+
+    def noisy_collect():
+        print("torch import banner")
+        return info
+
+    monkeypatch.setattr(cli.doctor, "collect", noisy_collect)
+    cli.main(["doctor", "--json"])
+    out = capsys.readouterr().out
+    assert json.loads(out) == doctor.json_info(info)
+    assert "banner" not in out
+
+
+def test_doctor_help_lists_json(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["doctor", "--help"])
+    assert exc.value.code == 0
+    assert "--json" in capsys.readouterr().out
+
+
+def test_python_m_doctor_json_runs_clean(tmp_path):
+    env = os.environ.copy()
+    env["VIDSEARCH_CACHE"] = str(tmp_path / "cache")
+    env.pop("HF_HUB_CACHE", None)
+    proc = subprocess.run(
+        [sys.executable, "-m", "vidsearch", "doctor", "--json"],
+        cwd=Path(__file__).resolve().parents[1],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 0
+    data = json.loads(proc.stdout)
+    assert data["schema_version"] == 1
+    assert data["torch_status"] in {"ok", "missing", "broken"}
+    assert isinstance(data["devices"]["cuda"], bool)
 
 
 # ---- module lookup ----

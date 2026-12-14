@@ -1,5 +1,7 @@
 # PYTHON_ARGCOMPLETE_OK
 import argparse
+import contextlib
+import io
 import json
 import os
 import sys
@@ -9,7 +11,7 @@ os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
 os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 
 from . import doctor
-from .cli_flags import _shared, register_all
+from .cli_flags import _doctor, _shared, register_all
 from .core import VidSearch, fmt_ts
 from .export import ensure_ffmpeg, export_clips, write_csv, write_srt
 from .registry import OCRS, TRANSCRIBERS, get
@@ -163,7 +165,8 @@ def main(argv=None):
     n = sub.add_parser("info", help="Show what an existing index contains")
     n.add_argument("--db", default=".vidsearch")
 
-    sub.add_parser("doctor", help="Check your setup: Python, torch, CUDA/MPS, ffmpeg, extras, model cache")
+    d = sub.add_parser("doctor", help="Check your setup: Python, torch, CUDA/MPS, ffmpeg, extras, model cache")
+    _doctor.register(d)
 
     _enable_completion(p)
     a = p.parse_args(argv)
@@ -207,7 +210,13 @@ def main(argv=None):
     elif a.cmd == "info":
         _show_info(a.db)
     elif a.cmd == "doctor":
-        print(doctor.render(doctor.collect()))
+        if a.json:
+            # Probe imports (notably torch) can write to stdout; keep --json machine-readable.
+            with contextlib.redirect_stdout(io.StringIO()):
+                info = doctor.collect()
+            print(json.dumps(doctor.json_info(info), indent=2))
+        else:
+            print(doctor.render(doctor.collect()))
     else:
         if a.image and a.query:
             raise SystemExit("Give either a text query or --image, not both.")
