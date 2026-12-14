@@ -17,6 +17,7 @@ vidsearch doctor [--json]
 
 - Prints the VidSearch, Python and platform versions, the installed torch version, whether CUDA or MPS is available, whether `ffmpeg` is on your `PATH`, which optional extras are installed (with the `pip install` command for every missing one) and the size of your model cache. Paste it into bug reports.
 - It never downloads a model or opens an index. Both human and JSON modes exit with status 0 for diagnostic findings; argparse usage errors still exit with status 2.
+- Output must be writable: a closed stdout or a broken output pipe is outside this diagnostic contract.
 - The model cache is resolved in this order: `VIDSEARCH_CACHE` (its `open_clip` subfolder), else `HF_HUB_CACHE`, else `HF_HOME/hub`, else `XDG_CACHE_HOME/huggingface/hub`, else `~/.cache/huggingface/hub`. Its size includes models used by other tools too.
 - `--json` prints one machine-readable object to stdout and nothing else. Without it, the human report is unchanged.
 

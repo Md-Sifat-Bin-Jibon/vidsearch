@@ -153,17 +153,25 @@ def _write_outputs(res, args):
             print(f"saved {path}", file=sys.stderr)
 
 
+def _flush_stream(stream) -> None:
+    """Best-effort flush that never blocks stdout restoration."""
+    if stream is None or getattr(stream, "closed", False):
+        return
+    flush = getattr(stream, "flush", None)
+    if flush is not None:
+        try:
+            flush()
+        except Exception:
+            pass
+
+
 @contextlib.contextmanager
 def _quiet_stdout():
     """Keep probe output off stdout (Python-level and fd 1) without temp files."""
     orig_stdout = sys.stdout
-    if orig_stdout is not None:
-        flush = getattr(orig_stdout, "flush", None)
-        if flush is not None:
-            try:
-                flush()
-            except (OSError, ValueError):
-                pass
+    _flush_stream(orig_stdout)
+    if sys.__stdout__ is not orig_stdout:
+        _flush_stream(sys.__stdout__)
 
     saved_fd = None
     devnull_fd = None
@@ -193,31 +201,60 @@ def _quiet_stdout():
             devnull_fd = None
 
     quiet = None
+    quiet_buffer = None
     try:
-        quiet = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", errors="replace", write_through=True)
+        quiet_buffer = io.BytesIO()
+        quiet = io.TextIOWrapper(quiet_buffer, encoding="utf-8", errors="replace", write_through=True)
         sys.stdout = quiet
     except Exception:
-        quiet = None
-
-    try:
-        yield
-    finally:
-        sys.stdout = orig_stdout
-        if saved_fd is not None:
-            try:
-                os.dup2(saved_fd, 1)
-            except OSError:
-                pass
-            finally:
-                try:
-                    os.close(saved_fd)
-                except OSError:
-                    pass
         if quiet is not None:
             try:
                 quiet.close()
             except Exception:
                 pass
+        if quiet_buffer is not None:
+            try:
+                quiet_buffer.close()
+            except Exception:
+                pass
+        quiet = None
+        quiet_buffer = None
+
+    try:
+        yield
+    finally:
+        try:
+            current_stdout = sys.stdout
+            seen = set()
+            for stream in (orig_stdout, sys.__stdout__, current_stdout):
+                if stream is None or stream is quiet or id(stream) in seen:
+                    continue
+                seen.add(id(stream))
+                _flush_stream(stream)
+        finally:
+            try:
+                sys.stdout = orig_stdout
+            finally:
+                if saved_fd is not None:
+                    try:
+                        os.dup2(saved_fd, 1)
+                    except OSError:
+                        pass
+                    finally:
+                        try:
+                            os.close(saved_fd)
+                        except OSError:
+                            pass
+                if quiet is not None:
+                    try:
+                        quiet.close()
+                    except Exception:
+                        pass
+                if quiet_buffer is not None:
+                    try:
+                        quiet_buffer.close()
+                    except Exception:
+                        pass
 
 
 def main(argv=None):

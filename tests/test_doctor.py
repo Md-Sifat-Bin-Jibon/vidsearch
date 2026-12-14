@@ -1,6 +1,7 @@
 """`vidsearch doctor`: diagnostics that must never crash and never touch a model."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -497,10 +498,16 @@ def test_doctor_json_quarantines_probe_stdout(tmp_path):
                 "cache": {"path": "/cache", "bytes": 0},
             }
 
+            saved_stdout = sys.stdout
+
             def noisy():
                 print("print-banner")
                 sys.stdout.buffer.write(b"binary-banner\\n")
                 os.write(1, b"fd-banner\\n")
+                saved_stdout.write("saved-text-banner\\n")
+                saved_stdout.buffer.write(b"saved-buffer-banner\\n")
+                sys.__stdout__.write("dunder-text-banner\\n")
+                sys.__stdout__.buffer.write(b"dunder-buffer-banner\\n")
                 return info
 
             doctor.collect = noisy
@@ -526,6 +533,210 @@ def test_doctor_json_quarantines_probe_stdout(tmp_path):
     assert proc.returncode == 0, proc.stderr
     data = json.loads(proc.stdout)
     assert data["versions"]["torch"] == "2.5.0"
+    assert data["devices"]["cuda"] is True
+    assert "banner" not in proc.stdout
+
+
+def test_real_cli_entrypoints_ignore_prebound_stdout(tmp_path):
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "sitecustomize.py").write_text(
+        "import builtins\nimport sys\nbuiltins._t0005_prebound_stdout = sys.stdout\n",
+        encoding="utf-8",
+    )
+    (site / "torch.py").write_text(
+        textwrap.dedent(
+            """
+            import builtins
+            import os
+            import sys
+            from types import SimpleNamespace
+
+            _prebound = getattr(builtins, "_t0005_prebound_stdout", None)
+            if _prebound is not None:
+                _prebound.write("torch-import-banner\\n")
+
+            __version__ = "2.5.0"
+            version = SimpleNamespace(cuda="12.4")
+
+            class _Cuda:
+                @staticmethod
+                def is_available():
+                    if _prebound is not None:
+                        _prebound.write("torch-prebound-text\\n")
+                        _prebound.buffer.write(b"torch-prebound-binary\\n")
+                    print("torch-dunder-text", file=sys.__stdout__)
+                    sys.__stdout__.buffer.write(b"torch-dunder-binary\\n")
+                    os.write(1, b"torch-fd-binary\\n")
+                    return True
+
+                @staticmethod
+                def get_device_name(index):
+                    return "QA-GPU"
+
+            cuda = _Cuda()
+
+            class _Mps:
+                @staticmethod
+                def is_available():
+                    return False
+
+            class _Backends:
+                mps = _Mps()
+
+            backends = _Backends()
+            """
+        ).strip()
+        + "\n",
+        encoding="utf-8",
+    )
+    repo_root = Path(__file__).resolve().parents[1]
+    console = Path(sys.executable).with_name("vidsearch.exe")
+    if not console.is_file():
+        console = Path(sys.executable).with_name("vidsearch")
+    if not console.is_file():
+        found = shutil.which("vidsearch")
+        assert found, "installed vidsearch entry point not found"
+        console = Path(found)
+    env = os.environ.copy()
+    env["PYTHONPATH"] = os.pathsep.join([str(site), str(repo_root)])
+    env["VIDSEARCH_CACHE"] = str(tmp_path / "cache")
+    env["PYTHONIOENCODING"] = "utf-8"
+    commands = (
+        [str(console), "doctor", "--json"],
+        [sys.executable, "-m", "vidsearch", "doctor", "--json"],
+    )
+    for command in commands:
+        proc = subprocess.run(
+            command,
+            cwd=repo_root,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=60,
+        )
+        assert proc.returncode == 0, proc.stderr
+        data = json.loads(proc.stdout)
+        assert data["torch_status"] == "ok"
+        assert data["versions"]["torch"] == "2.5.0"
+        assert data["devices"]["cuda"] is True
+        assert data["devices"]["cuda_device"] == "QA-GPU"
+        assert "banner" not in proc.stdout
+
+
+def test_doctor_json_preserves_prebuffered_stdout(tmp_path):
+    script = tmp_path / "prebuffer_doctor.py"
+    script.write_text(
+        textwrap.dedent(
+            """
+            import sys
+
+            from vidsearch import cli, doctor
+
+            info = {
+                "version": "test",
+                "python": {"version": "3.11", "executable": sys.executable},
+                "platform": "test",
+                "torch": {"version": "2.5.0", "cuda_build": "12.4", "cuda": True,
+                          "cuda_device": "FakeGPU", "mps": False},
+                "ffmpeg": {"path": "/ffmpeg", "version": "7.1"},
+                "extras": {name: False for name in doctor.EXTRAS},
+                "cache": {"path": "/cache", "bytes": 0},
+            }
+
+            doctor.collect = lambda: info
+            sys.stdout.write('{"pre": "x", "report":')
+            cli.main(["doctor", "--json"])
+            sys.stdout.write("}")
+            """
+        ).strip()
+        + "\n",
+        encoding="utf-8",
+    )
+    repo_root = Path(__file__).resolve().parents[1]
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(repo_root)
+    env["VIDSEARCH_CACHE"] = str(tmp_path / "cache")
+    proc = subprocess.run(
+        [sys.executable, str(script)],
+        cwd=repo_root,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    data = json.loads(proc.stdout)
+    assert data["pre"] == "x"
+    assert data["report"]["schema_version"] == 1
+
+
+@pytest.mark.parametrize("failure", ["bytesio", "textio"])
+def test_doctor_json_degrades_when_stdout_wrapper_init_fails(failure, tmp_path):
+    script = tmp_path / "initfail_doctor.py"
+    script.write_text(
+        textwrap.dedent(
+            """
+            import io
+            import sys
+
+            from vidsearch import cli, doctor
+
+            orig = sys.stdout
+
+            def boom(*args, **kwargs):
+                raise OSError("simulated init failure")
+
+            if sys.argv[1] == "bytesio":
+                io.BytesIO = boom
+            else:
+                io.TextIOWrapper = boom
+
+            info = {
+                "version": "test",
+                "python": {"version": "3.11", "executable": sys.executable},
+                "platform": "test",
+                "torch": {"version": "2.5.0", "cuda_build": "12.4", "cuda": True,
+                          "cuda_device": "FakeGPU", "mps": False},
+                "ffmpeg": {"path": "/ffmpeg", "version": "7.1"},
+                "extras": {name: False for name in doctor.EXTRAS},
+                "cache": {"path": "/cache", "bytes": 0},
+            }
+
+            def noisy():
+                orig.write("orig-text-banner\\n")
+                orig.buffer.write(b"orig-buffer-banner\\n")
+                sys.__stdout__.write("dunder-text-banner\\n")
+                sys.__stdout__.buffer.write(b"dunder-buffer-banner\\n")
+                return info
+
+            doctor.collect = noisy
+            cli.main(["doctor", "--json"])
+            if sys.stdout is not orig:
+                raise SystemExit(17)
+            """
+        ).strip()
+        + "\n",
+        encoding="utf-8",
+    )
+    repo_root = Path(__file__).resolve().parents[1]
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(repo_root)
+    env["VIDSEARCH_CACHE"] = str(tmp_path / "cache")
+    proc = subprocess.run(
+        [sys.executable, str(script), failure],
+        cwd=repo_root,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    data = json.loads(proc.stdout)
+    assert data["schema_version"] == 1
     assert data["devices"]["cuda"] is True
     assert "banner" not in proc.stdout
 
