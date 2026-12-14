@@ -13,7 +13,7 @@ from .cli_flags import _shared, register_all
 from .core import VidSearch, fmt_ts
 from .export import ensure_ffmpeg, export_clips, write_csv, write_srt
 from .registry import OCRS, TRANSCRIBERS, get
-from .report import write_html_report
+from .report import extract_thumbnail, write_html_report
 
 # Kept importable from this module: tests and third-party code use vidsearch.cli._parse_time / _offer.
 _offer = _shared.offer
@@ -48,8 +48,17 @@ def _osc8(uri: str, text: str) -> str:
     return f"\x1b]8;;{uri}\x1b\\{text}\x1b]8;;\x1b\\"
 
 
-def _print_results(res, as_json: bool, links: bool = True):
+def _add_thumbnails(res):
+    for r in res:
+        if "thumb" not in r:
+            r["thumb"] = extract_thumbnail(r.get("video", ""), float(r.get("t", 0.0)))
+    return res
+
+
+def _print_results(res, as_json: bool, links: bool = True, json_thumbs: bool = False):
     if as_json:
+        if json_thumbs:
+            _add_thumbnails(res)
         print(json.dumps(res, indent=2))
         return
     if not res:
@@ -230,7 +239,7 @@ def main(argv=None):
         vs = VidSearch.load(a.db)
         if a.image:
             res = vs.search_image(a.image, a.k, **options)
-            _print_results(res, a.json, links=not a.no_links)
+            _print_results(res, a.json, links=not a.no_links, json_thumbs=a.json_thumbs)
             _export(res, a.export)
             _write_outputs(res, a)
             if a.html:
@@ -241,7 +250,7 @@ def main(argv=None):
         queries = [a.query] if a.query else iter(lambda: input("query> ").strip(), "")
         for q in queries:
             res = vs.search(q, a.k, mode=a.mode, **options)
-            _print_results(res, a.json, links=not a.no_links)
+            _print_results(res, a.json, links=not a.no_links, json_thumbs=a.json_thumbs)
             _export(res, a.export)
             _write_outputs(res, a)
             if a.html:

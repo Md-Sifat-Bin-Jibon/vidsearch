@@ -116,3 +116,20 @@ def test_cli_search_html_text_image_and_json(monkeypatch, tmp_path, capsys):
     cli.main(["search", "red screen", "--export", str(tmp_path / "clips"), "--html", str(both_report)])
     assert exported["res"] == sample
     assert both_report.is_file()
+
+
+def test_cli_json_thumbs(monkeypatch, tmp_path, capsys):
+    video = _make_video(tmp_path / "demo.avi")
+    sample = [{"score": 0.75, "video": video, "t": 0.2, "time": "0:00", "source": "visual"}]
+
+    class Stub:
+        def search(self, query, k, mode="auto", videos=None, window=3.0, t_min=None, t_max=None, sort="score"):
+            return [dict(r) for r in sample]
+
+    monkeypatch.setattr(cli.VidSearch, "load", classmethod(lambda cls, db: Stub()))
+
+    cli.main(["search", "red screen", "--json", "--json-thumbs"])
+    parsed = json.loads(capsys.readouterr().out)
+    assert len(parsed) == 1
+    assert parsed[0]["thumb"].startswith("data:image/jpeg;base64,")
+    assert parsed[0]["video"] == video

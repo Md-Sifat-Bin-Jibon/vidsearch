@@ -5,6 +5,8 @@ ORDER = 80
 
 def register(index, search) -> None:
     search.add_argument("--json", action="store_true")
+    search.add_argument("--json-thumbs", action="store_true",
+                        help="include a base64 JPEG thumbnail per hit in --json output")
     search.add_argument("--html", help="write an HTML report with thumbnails to this path")
     search.add_argument("--export", metavar="DIR",
                         help="cut a +/-3s clip around each hit into DIR (needs ffmpeg)")
