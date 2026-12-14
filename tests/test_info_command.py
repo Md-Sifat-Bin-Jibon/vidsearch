@@ -68,3 +68,15 @@ def test_index_metas_supports_both_backend_shapes():
 
     assert cli._index_metas(_FakeChromaIndex()) == [{"video": "/v/x.mp4", "t": 0.0}]
     assert cli._index_metas(NumpyIndex()) == []
+
+
+def test_info_config_path(tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "user"))
+    cmd = ["info", "--db", str(_saved_index(tmp_path))]
+    cli.main(cmd)
+    assert "config          (none)" in capsys.readouterr().out
+    path = tmp_path / ".vidsearch.toml"
+    path.write_text("[search]\nk = 10")
+    cli.main(cmd)
+    assert f"config          {path}" in capsys.readouterr().out

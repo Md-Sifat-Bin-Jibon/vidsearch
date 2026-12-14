@@ -10,6 +10,7 @@ os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 
 from . import doctor
 from .cli_flags import _shared, register_all
+from .cli_flags._config import apply_defaults
 from .core import VidSearch, fmt_ts
 from .export import ensure_ffmpeg, export_clips, write_csv, write_srt
 from .registry import OCRS, TRANSCRIBERS, get
@@ -167,6 +168,8 @@ def main(argv=None):
 
     _enable_completion(p)
     a = p.parse_args(argv)
+    if a.cmd != "doctor":
+        config_path = apply_defaults(a, index=i, search=s)
     if getattr(a, "cache_dir", None):
         os.environ["VIDSEARCH_CACHE"] = a.cache_dir
     if a.cmd == "index":
@@ -206,6 +209,7 @@ def main(argv=None):
         print(f"saved index to {a.out}")
     elif a.cmd == "info":
         _show_info(a.db)
+        print(f"config          {config_path or '(none)'}")
     elif a.cmd == "doctor":
         print(doctor.render(doctor.collect()))
     else:
