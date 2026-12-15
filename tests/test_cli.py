@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from vidsearch import cli, export
+from vidsearch import cli, export, report
 
 HIT = {"score": 0.9, "video": "/v/a.mp4", "t": 3.0, "time": "0:03", "source": "visual"}
 
@@ -105,3 +105,65 @@ def test_python_dash_m_entrypoint(monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["vidsearch", "search", "anything"])
     runpy.run_module("vidsearch", run_name="__main__")
     assert "No matches found." in capsys.readouterr().out
+
+
+def test_search_json_thumbs_wiring(monkeypatch, tmp_path, capsys):
+    missing_hit = {"score": 0.5, "video": "/v/missing.mp4", "t": 9.0, "time": "0:09", "source": "visual"}
+    hits = [dict(HIT), dict(missing_hit)]
+    expected = [dict(h) for h in hits]
+    calls = []
+
+    def _fake_thumb(video, t, **kwargs):
+        calls.append((video, t, kwargs))
+        return "data:image/jpeg;base64,ok" if video == HIT["video"] else None
+
+    _fake_load(monkeypatch, hits)
+    monkeypatch.setattr(report, "extract_thumbnail", _fake_thumb)
+
+    cli.main(["search", "anything", "--json"])
+    assert json.loads(capsys.readouterr().out) == expected
+    assert calls == []
+
+    cli.main(["search", "anything"])
+    plain = capsys.readouterr()
+    cli.main(["search", "anything", "--json-thumbs"])
+    standalone = capsys.readouterr()
+    assert standalone == plain and calls == []
+
+    _fake_load(monkeypatch, [])
+    cli.main(["search", "anything", "--json", "--json-thumbs"])
+    assert json.loads(capsys.readouterr().out) == [] and calls == []
+
+    _fake_load(monkeypatch, hits)
+    seen = {}
+    monkeypatch.setattr(cli, "ensure_ffmpeg", lambda: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(cli, "export_clips", lambda res, out_dir: seen.setdefault("export", list(res)) and [])
+    monkeypatch.setattr(cli, "write_csv", lambda res, path: seen.setdefault("csv", list(res)))
+    monkeypatch.setattr(cli, "write_srt", lambda res, path: seen.setdefault("srt", list(res)))
+    monkeypatch.setattr(cli, "write_html_report", lambda res, path, query="": seen.setdefault("html", list(res)))
+
+    cli.main([
+        "search", "anything", "--json", "--json-thumbs",
+        "--export", str(tmp_path / "clips"),
+        "--csv", str(tmp_path / "out.csv"),
+        "--srt", str(tmp_path / "out.srt"),
+        "--html", str(tmp_path / "out.html"),
+    ])
+    parsed = json.loads(capsys.readouterr().out)
+    assert parsed == [{**HIT, "thumb": "data:image/jpeg;base64,ok"}, missing_hit]
+    assert calls == [
+        (HIT["video"], HIT["t"], {"max_width": 160, "max_height": 160, "quality": 75}),
+        (missing_hit["video"], missing_hit["t"], {"max_width": 160, "max_height": 160, "quality": 75}),
+    ]
+    assert hits == expected
+    assert all(seen[k] == expected for k in ("export", "csv", "srt", "html"))
+
+
+def test_search_json_thumbs_interactive(monkeypatch, capsys):
+    _fake_load(monkeypatch, [dict(HIT)])
+    monkeypatch.setattr(report, "extract_thumbnail", lambda video, t, **kw: "data:image/jpeg;base64,ok")
+    prompts = iter(["red", ""])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(prompts))
+
+    cli.main(["search", "--json", "--json-thumbs"])
+    assert json.loads(capsys.readouterr().out) == [{**HIT, "thumb": "data:image/jpeg;base64,ok"}]

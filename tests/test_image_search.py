@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from vidsearch import cli
+from vidsearch import cli, report
 from vidsearch.core import VidSearch
 from vidsearch.encoders.base import Encoder
 from vidsearch.registry import register_encoder
@@ -99,3 +99,30 @@ def test_cli_image_cap_with_time_filter_and_sort(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(VidSearch, "load", lambda *args, **kwargs: vs)
     cli.main(["search", "--image", query, "--top-per-video", "1", "--from", "5", "--sort", "time", "--json"])
     assert [hit["t"] for hit in json.loads(capsys.readouterr().out)] == [9.0, 10.0]
+
+
+def test_cli_image_json_thumbs(tmp_path, monkeypatch, capsys):
+    vs, query = _make_indexed(tmp_path)
+    calls = []
+    html_hits = []
+
+    def _fake_thumb(video, t, **kwargs):
+        calls.append((video, t, kwargs))
+        return "data:image/jpeg;base64,ok" if t == 1.0 else None
+
+    monkeypatch.setattr(VidSearch, "load", lambda *args, **kwargs: vs)
+    monkeypatch.setattr(report, "extract_thumbnail", _fake_thumb)
+    monkeypatch.setattr(cli, "write_html_report", lambda res, path, query="": html_hits.extend(dict(r) for r in res))
+
+    cli.main(["search", "--image", query, "--json"])
+    plain = json.loads(capsys.readouterr().out)
+    assert calls == []
+
+    cli.main(["search", "--image", query, "--json", "--json-thumbs", "--html", str(tmp_path / "r.html")])
+    parsed = json.loads(capsys.readouterr().out)
+    assert parsed == [{**plain[0], "thumb": "data:image/jpeg;base64,ok"}, plain[1]]
+    assert calls == [
+        ("/v.mp4", 1.0, {"max_width": 160, "max_height": 160, "quality": 75}),
+        ("/v.mp4", 9.0, {"max_width": 160, "max_height": 160, "quality": 75}),
+    ]
+    assert html_hits == plain

@@ -4,30 +4,41 @@ import io
 import os
 from typing import List, Optional
 
+from . import remote
 
-def extract_thumbnail(video: str, t: float, max_width: int = 320) -> Optional[str]:
+
+def extract_thumbnail(
+    video: str,
+    t: float,
+    max_width: int = 320,
+    max_height: Optional[int] = None,
+    quality: int = 85,
+) -> Optional[str]:
     """Extract a frame at timestamp `t` (seconds) as a base64 JPEG data URI, or None if unavailable."""
-    if not video or not os.path.isfile(video):
+    if not video or remote.is_url(str(video)) or not os.path.isfile(video):
         return None
     import cv2
     from PIL import Image
 
-    cap = cv2.VideoCapture(video)
-    if not cap.isOpened():
-        return None
+    cap = None
     try:
+        cap = cv2.VideoCapture(video)
+        if not cap.isOpened():
+            return None
         cap.set(cv2.CAP_PROP_POS_MSEC, max(0.0, float(t)) * 1000.0)
         ok, frame = cap.read()
         if not ok or frame is None:
             return None
+        img = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+        img.thumbnail((max_width, max_height or img.height))
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=quality)
+    except (cv2.error, OSError):
+        return None
     finally:
-        cap.release()
+        if cap is not None:
+            cap.release()
 
-    img = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-    if img.width > max_width:
-        img.thumbnail((max_width, img.height))
-    buf = io.BytesIO()
-    img.save(buf, format="JPEG", quality=85)
     encoded = base64.b64encode(buf.getvalue()).decode("ascii")
     return f"data:image/jpeg;base64,{encoded}"
 

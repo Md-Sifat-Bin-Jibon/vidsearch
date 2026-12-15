@@ -8,7 +8,7 @@ from urllib.request import pathname2url
 os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
 os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 
-from . import doctor
+from . import doctor, report
 from .cli_flags import _shared, register_all
 from .cli_flags._config import apply_defaults
 from .core import VidSearch, fmt_ts
@@ -43,15 +43,32 @@ def _enable_completion(parser: argparse.ArgumentParser) -> None:
 
 
 LOW_SCORE = 0.05  # below this, the best hit is unlikely to be what the user is looking for
+JSON_THUMB_SIZE = 160
+JSON_THUMB_QUALITY = 75
 
 
 def _osc8(uri: str, text: str) -> str:
     return f"\x1b]8;;{uri}\x1b\\{text}\x1b]8;;\x1b\\"
 
 
-def _print_results(res, as_json: bool, links: bool = True, color: bool = True):
+def _with_json_thumbs(res):
+    out = []
+    for r in res:
+        thumb = report.extract_thumbnail(
+            r["video"],
+            r["t"],
+            max_width=JSON_THUMB_SIZE,
+            max_height=JSON_THUMB_SIZE,
+            quality=JSON_THUMB_QUALITY,
+        )
+        out.append({**r, "thumb": thumb} if thumb else r)
+    return out
+
+
+def _print_results(res, as_json: bool, links: bool = True, color: bool = True, json_thumbs: bool = False):
     if as_json:
-        print(json.dumps(res, indent=2))
+        payload = _with_json_thumbs(res) if json_thumbs else res
+        print(json.dumps(payload, indent=2))
         return
     if not res:
         print("No matches found.")
@@ -238,7 +255,7 @@ def main(argv=None):
         color = not (a.no_color or os.environ.get("NO_COLOR"))
         if a.image:
             res = vs.search_image(a.image, a.k, **options)
-            _print_results(res, a.json, links=not a.no_links, color=color)
+            _print_results(res, a.json, links=not a.no_links, color=color, json_thumbs=a.json_thumbs)
             _export(res, a.export)
             _write_outputs(res, a)
             if a.html:
@@ -249,7 +266,7 @@ def main(argv=None):
         queries = [a.query] if a.query else iter(lambda: input("query> ").strip(), "")
         for q in queries:
             res = vs.search(q, a.k, mode=a.mode, **options)
-            _print_results(res, a.json, links=not a.no_links, color=color)
+            _print_results(res, a.json, links=not a.no_links, color=color, json_thumbs=a.json_thumbs)
             _export(res, a.export)
             _write_outputs(res, a)
             if a.html:
