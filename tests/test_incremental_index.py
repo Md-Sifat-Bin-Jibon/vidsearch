@@ -91,7 +91,7 @@ def test_incremental_run_skips_unchanged(tmp_path, capsys):
     vs2 = _loaded(tmp_path / "idx")
     assert vs2.add_path(str(tmp_path), incremental=True) == 0
     assert vs2.extractor.decoded == []
-    out = capsys.readouterr().out
+    out = capsys.readouterr().err
     assert "skipping a.mp4 (already indexed, unchanged)" in out
     assert "skipping b.mp4 (already indexed, unchanged)" in out
 
@@ -119,7 +119,7 @@ def test_changed_file_is_reindexed_others_skipped(tmp_path, capsys):
     vs2 = _loaded(tmp_path / "idx")
     assert vs2.add_path(str(tmp_path), incremental=True) == 2
     assert vs2.extractor.decoded == [str(a)]
-    skips = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("skipping")]
+    skips = [ln for ln in capsys.readouterr().err.splitlines() if ln.startswith("skipping")]
     assert skips == ["skipping b.mp4 (already indexed, unchanged)"]  # only b was skipped
 
 
@@ -132,7 +132,7 @@ def test_single_file_incremental_skip(tmp_path, capsys):
     vs2 = _loaded(tmp_path / "idx")
     assert vs2.add_path(str(tmp_path / "a.mp4"), incremental=True) == 0
     assert vs2.extractor.decoded == []
-    assert "skipping a.mp4 (already indexed, unchanged)" in capsys.readouterr().out
+    assert "skipping a.mp4 (already indexed, unchanged)" in capsys.readouterr().err
 
     vs3 = _loaded(tmp_path / "idx")
     assert vs3.add_path(str(tmp_path / "a.mp4")) == 2  # without the flag it re-indexes

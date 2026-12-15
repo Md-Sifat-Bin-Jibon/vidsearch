@@ -49,7 +49,7 @@ def test_index_command_defaults(monkeypatch, capsys):
     assert calls["init"]["index"] == "numpy"
     assert calls["init"]["transcriber"] is None
     assert calls["init"]["ocr"] is None
-    assert "saved index to idx" in capsys.readouterr().out
+    assert "saved index to idx" in capsys.readouterr().err
 
 
 def test_index_command_passes_options(monkeypatch):

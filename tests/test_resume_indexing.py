@@ -39,7 +39,7 @@ def test_resume_restarts_from_partial_run(tmp_path, capsys):
     resumed = _loaded(out)
     total = resumed.add_path(str(tmp_path), incremental=True, save_to=str(out))
     assert total == 2  # only B was actually decoded/indexed
-    assert "skipping a.mp4 (already indexed, unchanged)" in capsys.readouterr().out
+    assert "skipping a.mp4 (already indexed, unchanged)" in capsys.readouterr().err
     assert [os.path.basename(p) for p in resumed.extractor.decoded] == ["b.mp4"]
 
     # and the final checkpoint knows both videos

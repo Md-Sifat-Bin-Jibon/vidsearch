@@ -1,6 +1,7 @@
 # PYTHON_ARGCOMPLETE_OK
 import argparse
 import json
+import logging
 import os
 import sys
 from urllib.request import pathname2url
@@ -13,12 +14,15 @@ from .cli_flags import _shared, register_all
 from .cli_flags._config import apply_defaults
 from .core import VidSearch, fmt_ts
 from .export import ensure_ffmpeg, export_clips, write_csv, write_srt
+from .logsetup import configure_cli_logging
 from .registry import OCRS, TRANSCRIBERS, get
 from .report import write_html_report
 
 # Kept importable from this module: tests and third-party code use vidsearch.cli._parse_time / _offer.
 _offer = _shared.offer
 _parse_time = _shared.parse_time
+
+log = logging.getLogger(__name__)
 
 
 def _use_utf8_output() -> None:
@@ -90,7 +94,7 @@ def _export(res, out_dir):
     if not out_dir:
         return
     for path in export_clips(res, out_dir):
-        print(f"exported {path}", file=sys.stderr)
+        log.info("exported %s", path)
 
 
 def _index_metas(index):
@@ -152,7 +156,7 @@ def _write_outputs(res, args):
         path = getattr(args, name, None)
         if path:
             writer(res, path)
-            print(f"saved {path}", file=sys.stderr)
+            log.info("saved %s", path)
 
 
 def main(argv=None):
@@ -173,6 +177,7 @@ def main(argv=None):
     a = p.parse_args(argv)
     if a.cmd != "doctor":
         config_path = apply_defaults(a, index=i, search=s)
+    configure_cli_logging(quiet=getattr(a, "quiet", False), verbose=getattr(a, "verbose", False))
     if getattr(a, "cache_dir", None):
         os.environ["VIDSEARCH_CACHE"] = a.cache_dir
     if a.cmd == "index":
@@ -209,7 +214,7 @@ def main(argv=None):
         vs.add_path(a.path, workers=a.workers, incremental=incremental, save_to=a.out if a.resume else None,
                     max_download_mb=a.max_download_mb)
         vs.save(a.out)
-        print(f"saved index to {a.out}")
+        log.info("saved index to %s", a.out)
     elif a.cmd == "info":
         _show_info(a.db)
         print(f"config          {config_path or '(none)'}")
@@ -244,7 +249,7 @@ def main(argv=None):
             if a.html:
                 write_html_report(res, a.html, query=os.path.basename(a.image))
                 if not a.json:
-                    print(f"saved HTML report to {a.html}")
+                    log.info("saved HTML report to %s", a.html)
             return
         queries = [a.query] if a.query else iter(lambda: input("query> ").strip(), "")
         for q in queries:
@@ -255,7 +260,7 @@ def main(argv=None):
             if a.html:
                 write_html_report(res, a.html, query=q)
                 if not a.json:
-                    print(f"saved HTML report to {a.html}")
+                    log.info("saved HTML report to %s", a.html)
 
 
 if __name__ == "__main__":
