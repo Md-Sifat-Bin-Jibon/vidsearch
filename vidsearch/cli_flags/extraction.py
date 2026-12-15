@@ -6,7 +6,7 @@ ORDER = 30
 
 
 def register(index, search) -> None:
-    extractor = index.add_argument("--extractor", default="fixed_fps", help="fixed_fps | pyav | keyframes")
+    extractor = index.add_argument("--extractor", default="fixed_fps", help="fixed_fps | pyav | keyframes | scene")
     extractor.completer = offer(EXTRACTORS)
     index.add_argument("--workers", type=int, default=1, metavar="N",
                        help="decode several videos in parallel (default: 1 = serial)")

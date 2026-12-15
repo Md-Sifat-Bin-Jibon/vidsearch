@@ -111,7 +111,7 @@ def test_extras_follow_installed_modules(monkeypatch):
     extras = doctor.extras_status()
     assert extras["speech"] is True
     assert extras["ocr"] is False
-    assert set(extras) == {"pyav", "faiss", "chroma", "speech", "ocr", "app"}
+    assert set(extras) == {"pyav", "scene", "faiss", "chroma", "speech", "ocr", "app"}
 
 
 # ---- model cache ----
