@@ -1,12 +1,13 @@
 """Which hits come back and in what order."""
+from ._config import configurable
 from ._shared import parse_time
 
 ORDER = 70
 
 
 def register(index, search) -> None:
-    search.add_argument("-k", type=int, default=5)
-    search.add_argument("--mode", default="auto", choices=["auto", "visual", "speech", "text", "hybrid"])
+    configurable(search, "-k", type=int, default=5)
+    configurable(search, "--mode", default="auto", choices=["auto", "visual", "speech", "text", "hybrid"])
     search.add_argument("--sort", default="score", choices=["score", "time"],
                         help="sort results by score (default) or time (chronological)")
     search.add_argument("--video", dest="videos", action="append", metavar="NAME_OR_GLOB",

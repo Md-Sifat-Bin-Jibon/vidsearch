@@ -12,6 +12,8 @@ def register(index, search) -> None:
                         help="cut a +/-3s clip around each hit into DIR (needs ffmpeg)")
     search.add_argument("--no-links", action="store_true",
                         help="do not print clickable file links in terminal output")
+    search.add_argument("--no-color", action="store_true",
+                        help="print plain ASCII score bars and no emoji source tags (NO_COLOR does the same)")
     search.add_argument("--csv", metavar="PATH", help="also write the results as CSV to this path")
     search.add_argument("--srt", metavar="PATH",
                         help="also write the results as SRT chapter entries to this path")

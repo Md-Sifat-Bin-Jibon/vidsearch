@@ -10,6 +10,7 @@ os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 
 from . import doctor, report
 from .cli_flags import _shared, register_all
+from .cli_flags._config import apply_defaults
 from .core import VidSearch, fmt_ts
 from .export import ensure_ffmpeg, export_clips, write_csv, write_srt
 from .registry import OCRS, TRANSCRIBERS, get
@@ -64,7 +65,7 @@ def _with_json_thumbs(res):
     return out
 
 
-def _print_results(res, as_json: bool, links: bool = True, json_thumbs: bool = False):
+def _print_results(res, as_json: bool, links: bool = True, color: bool = True, json_thumbs: bool = False):
     if as_json:
         payload = _with_json_thumbs(res) if json_thumbs else res
         print(json.dumps(payload, indent=2))
@@ -75,8 +76,8 @@ def _print_results(res, as_json: bool, links: bool = True, json_thumbs: bool = F
     use_links = links and getattr(sys.stdout, "isatty", lambda: False)()
     top = res[0]["score"]
     for r in res:
-        bar = "█" * max(1, round(10 * r["score"] / top)) if top > 0 else ""
-        tag = {"speech": "🗣", "screen": "🔤"}.get(r.get("source"), "👁")
+        bar = ("█" if color else "#") * max(1, round(10 * r["score"] / top)) if top > 0 else ""
+        tag = {"speech": "🗣", "screen": "🔤"}.get(r.get("source"), "👁") if color else ""
         name = os.path.basename(r["video"])
         if use_links:
             video = r["video"]
@@ -84,7 +85,10 @@ def _print_results(res, as_json: bool, links: bool = True, json_thumbs: bool = F
                 name = _osc8(video, name)
             else:
                 name = _osc8("file://" + pathname2url(os.path.abspath(video)), name)
-        line = f"{r['time']:>8}  {bar:<10}  {tag}  {name}"
+        line = f"{r['time']:>8}  {bar:<10}"
+        if tag:
+            line += f"  {tag}"
+        line += f"  {name}"
         if r.get("text"):
             snippet = r["text"] if len(r["text"]) <= 70 else r["text"][:67] + "..."
             line += f'  "{snippet}"'
@@ -184,6 +188,8 @@ def main(argv=None):
 
     _enable_completion(p)
     a = p.parse_args(argv)
+    if a.cmd != "doctor":
+        config_path = apply_defaults(a, index=i, search=s)
     if getattr(a, "cache_dir", None):
         os.environ["VIDSEARCH_CACHE"] = a.cache_dir
     if a.cmd == "index":
@@ -223,6 +229,7 @@ def main(argv=None):
         print(f"saved index to {a.out}")
     elif a.cmd == "info":
         _show_info(a.db)
+        print(f"config          {config_path or '(none)'}")
     elif a.cmd == "doctor":
         print(doctor.render(doctor.collect()))
     else:
@@ -245,9 +252,10 @@ def main(argv=None):
         if a.export:
             ensure_ffmpeg()
         vs = VidSearch.load(a.db)
+        color = not (a.no_color or os.environ.get("NO_COLOR"))
         if a.image:
             res = vs.search_image(a.image, a.k, **options)
-            _print_results(res, a.json, links=not a.no_links, json_thumbs=a.json_thumbs)
+            _print_results(res, a.json, links=not a.no_links, color=color, json_thumbs=a.json_thumbs)
             _export(res, a.export)
             _write_outputs(res, a)
             if a.html:
@@ -258,7 +266,7 @@ def main(argv=None):
         queries = [a.query] if a.query else iter(lambda: input("query> ").strip(), "")
         for q in queries:
             res = vs.search(q, a.k, mode=a.mode, **options)
-            _print_results(res, a.json, links=not a.no_links, json_thumbs=a.json_thumbs)
+            _print_results(res, a.json, links=not a.no_links, color=color, json_thumbs=a.json_thumbs)
             _export(res, a.export)
             _write_outputs(res, a)
             if a.html:

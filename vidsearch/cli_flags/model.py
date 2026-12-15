@@ -1,12 +1,13 @@
 """Which encoder and vector index back the search."""
 from ..registry import ENCODERS, INDEXES
+from ._config import configurable
 from ._shared import offer
 
 ORDER = 20
 
 
 def register(index, search) -> None:
-    index.add_argument("--encoder", default="siglip").completer = offer(ENCODERS)
+    configurable(index, "--encoder", default="siglip", allowed=ENCODERS).completer = offer(ENCODERS)
     device = index.add_argument("--device", help="device for the encoder: cpu | cuda | mps (default: auto-detect)")
     device.completer = offer(["cpu", "cuda", "mps"])
     index.add_argument("--index", default="numpy", help="numpy | faiss | chroma").completer = offer(INDEXES)

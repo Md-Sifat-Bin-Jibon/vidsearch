@@ -34,6 +34,8 @@ vidsearch info                            # show what an index contains (encoder
 vidsearch doctor                          # check your setup (Python, torch, CUDA/MPS, ffmpeg, extras, model cache)
 ```
 > If `vidsearch` isn't found, use `python -m vidsearch` instead.
+> Save recurring flags in [`.vidsearch.toml`](docs/cli/index.md#default-flags).
+>
 > For tab completion in bash, zsh, fish or PowerShell, see [Shell completion](docs/cli/completion.md).
 ```
     0:42  0.183  /videos/summer.mp4
