@@ -1,5 +1,7 @@
 # PYTHON_ARGCOMPLETE_OK
 import argparse
+import contextlib
+import io
 import json
 import os
 import sys
@@ -9,7 +11,7 @@ os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
 os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 
 from . import doctor
-from .cli_flags import _shared, register_all
+from .cli_flags import _doctor, _shared, register_all
 from .core import VidSearch, fmt_ts
 from .export import ensure_ffmpeg, export_clips, write_csv, write_srt
 from .registry import OCRS, TRANSCRIBERS, get
@@ -151,6 +153,110 @@ def _write_outputs(res, args):
             print(f"saved {path}", file=sys.stderr)
 
 
+def _flush_stream(stream) -> None:
+    """Best-effort flush that never blocks stdout restoration."""
+    if stream is None or getattr(stream, "closed", False):
+        return
+    flush = getattr(stream, "flush", None)
+    if flush is not None:
+        try:
+            flush()
+        except Exception:
+            pass
+
+
+@contextlib.contextmanager
+def _quiet_stdout():
+    """Keep probe output off stdout (Python-level and fd 1) without temp files."""
+    orig_stdout = sys.stdout
+    _flush_stream(orig_stdout)
+    if sys.__stdout__ is not orig_stdout:
+        _flush_stream(sys.__stdout__)
+
+    saved_fd = None
+    devnull_fd = None
+    try:
+        saved_fd = os.dup(1)
+        devnull_fd = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull_fd, 1)
+    except (OSError, ValueError):
+        if saved_fd is not None:
+            try:
+                os.close(saved_fd)
+            except OSError:
+                pass
+            saved_fd = None
+        if devnull_fd is not None and devnull_fd != 1:
+            try:
+                os.close(devnull_fd)
+            except OSError:
+                pass
+        devnull_fd = None
+    else:
+        if devnull_fd != 1:
+            try:
+                os.close(devnull_fd)
+            except OSError:
+                pass
+            devnull_fd = None
+
+    quiet = None
+    quiet_buffer = None
+    try:
+        quiet_buffer = io.BytesIO()
+        quiet = io.TextIOWrapper(quiet_buffer, encoding="utf-8", errors="replace", write_through=True)
+        sys.stdout = quiet
+    except Exception:
+        if quiet is not None:
+            try:
+                quiet.close()
+            except Exception:
+                pass
+        if quiet_buffer is not None:
+            try:
+                quiet_buffer.close()
+            except Exception:
+                pass
+        quiet = None
+        quiet_buffer = None
+
+    try:
+        yield
+    finally:
+        try:
+            current_stdout = sys.stdout
+            seen = set()
+            for stream in (orig_stdout, sys.__stdout__, current_stdout):
+                if stream is None or stream is quiet or id(stream) in seen:
+                    continue
+                seen.add(id(stream))
+                _flush_stream(stream)
+        finally:
+            try:
+                sys.stdout = orig_stdout
+            finally:
+                if saved_fd is not None:
+                    try:
+                        os.dup2(saved_fd, 1)
+                    except OSError:
+                        pass
+                    finally:
+                        try:
+                            os.close(saved_fd)
+                        except OSError:
+                            pass
+                if quiet is not None:
+                    try:
+                        quiet.close()
+                    except Exception:
+                        pass
+                if quiet_buffer is not None:
+                    try:
+                        quiet_buffer.close()
+                    except Exception:
+                        pass
+
+
 def main(argv=None):
     _use_utf8_output()
     p = argparse.ArgumentParser(prog="vidsearch", description="Search inside videos with natural language.")
@@ -163,7 +269,8 @@ def main(argv=None):
     n = sub.add_parser("info", help="Show what an existing index contains")
     n.add_argument("--db", default=".vidsearch")
 
-    sub.add_parser("doctor", help="Check your setup: Python, torch, CUDA/MPS, ffmpeg, extras, model cache")
+    d = sub.add_parser("doctor", help="Check your setup: Python, torch, CUDA/MPS, ffmpeg, extras, model cache")
+    _doctor.register(d)
 
     _enable_completion(p)
     a = p.parse_args(argv)
@@ -207,7 +314,12 @@ def main(argv=None):
     elif a.cmd == "info":
         _show_info(a.db)
     elif a.cmd == "doctor":
-        print(doctor.render(doctor.collect()))
+        if a.json:
+            with _quiet_stdout():
+                info = doctor.collect()
+            print(json.dumps(doctor.json_info(info), indent=2))
+        else:
+            print(doctor.render(doctor.collect()))
     else:
         if a.image and a.query:
             raise SystemExit("Give either a text query or --image, not both.")

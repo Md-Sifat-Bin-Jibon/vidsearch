@@ -33,11 +33,16 @@ def _has_module(name: str) -> bool:
 
 
 def torch_info() -> Optional[dict]:
-    """None if torch is not installed, {"error": ...} if it is installed but cannot be probed, else its facts."""
-    if not _has_module("torch"):
-        return None
+    """None if torch is absent, {"error": ...} if discovery/import/probing fails, else its facts."""
     try:
-        torch = importlib.import_module("torch")
+        if "torch" in sys.modules:
+            torch = sys.modules["torch"]
+            if torch is None:
+                return None
+        else:
+            if importlib.util.find_spec("torch") is None:
+                return None
+            torch = importlib.import_module("torch")
         cuda = bool(torch.cuda.is_available())
         mps = getattr(torch.backends, "mps", None)
         return {
@@ -52,23 +57,36 @@ def torch_info() -> Optional[dict]:
 
 
 def ffmpeg_info() -> Dict[str, Optional[str]]:
-    """Where ffmpeg is on PATH and which version it reports (version is None if it cannot be run)."""
+    """Where ffmpeg is on PATH and the version it reports (None if it cannot be run or read)."""
     path = shutil.which("ffmpeg")
     version = None
     if path:
         try:
-            out = subprocess.run([path, "-version"], capture_output=True, text=True, timeout=10).stdout
-            words = (out.splitlines() or [""])[0].split()
+            out = subprocess.run([path, "-version"], capture_output=True, timeout=10).stdout or b""
+            if isinstance(out, bytes):
+                first = out.split(b"\n", 1)[0].rstrip(b"\r")
+                try:
+                    words = first.decode("utf-8").split()
+                except UnicodeDecodeError:
+                    words = []
+            else:
+                words = (out.splitlines() or [""])[0].split()
             if words[:2] == ["ffmpeg", "version"] and len(words) > 2:
                 version = words[2]
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
             pass
     return {"path": path, "version": version}
 
 
 def extras_status() -> Dict[str, bool]:
     """Which optional extras are installed (looked up without importing them)."""
-    return {name: _has_module(module) for name, module in EXTRAS.items()}
+    status: Dict[str, bool] = {}
+    for name, module in EXTRAS.items():
+        try:
+            status[name] = _has_module(module)
+        except Exception:
+            status[name] = False
+    return status
 
 
 def hf_cache_dir() -> str:
@@ -118,6 +136,37 @@ def collect() -> dict:
         "ffmpeg": ffmpeg_info(),
         "extras": extras_status(),
         "cache": {"path": cache, "bytes": dir_size(cache)},
+    }
+
+
+def json_info(info: dict) -> dict:
+    """Map collect() facts to the stable machine-readable doctor schema (v1)."""
+    torch = info["torch"]
+    if torch is None:
+        torch_status = "missing"
+    elif torch.get("error"):
+        torch_status = "broken"
+    else:
+        torch_status = "ok"
+    torch_facts = torch if torch_status == "ok" else {}
+    cuda = bool(torch_facts.get("cuda"))
+    return {
+        "schema_version": 1,
+        "versions": {
+            "vidsearch": info["version"],
+            "python": info["python"]["version"],
+            "torch": torch_facts.get("version"),
+            "cuda_build": torch_facts.get("cuda_build"),
+            "ffmpeg": info["ffmpeg"]["version"],
+        },
+        "torch_status": torch_status,
+        "devices": {
+            "cuda": cuda,
+            "mps": bool(torch_facts.get("mps")),
+            "cuda_device": torch_facts.get("cuda_device") if cuda else None,
+        },
+        "extras": {name: bool(info["extras"].get(name, False)) for name in EXTRAS},
+        "cache": {"bytes": info["cache"]["bytes"]},
     }
 
 
