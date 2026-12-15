@@ -6,6 +6,8 @@ ORDER = 70
 
 def register(index, search) -> None:
     search.add_argument("-k", type=int, default=5)
+    search.add_argument("--offset", type=int, default=0, metavar="N",
+                        help="skip the first N results (default: 0)")
     search.add_argument("--mode", default="auto", choices=["auto", "visual", "speech", "text", "hybrid"])
     search.add_argument("--sort", default="score", choices=["score", "time"],
                         help="sort results by score (default) or time (chronological)")
