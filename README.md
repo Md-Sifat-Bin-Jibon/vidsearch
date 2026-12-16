@@ -116,6 +116,8 @@ represented by a single frame.
 
 ## ❓ FAQ
 
+Something not working? See [Troubleshooting](docs/troubleshooting.md) for the common install, GPU, model-download, OCR and index-loading problems and their fixes.
+
 <details>
 <summary><b>Does it use my GPU?</b></summary>
 
