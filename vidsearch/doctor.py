@@ -16,8 +16,11 @@ EXTRAS = {
     "scene": "scenedetect",
     "faiss": "faiss",
     "chroma": "chromadb",
+    "lancedb": "lancedb",
     "speech": "faster_whisper",
     "ocr": "easyocr",
+    "yt": "yt_dlp",
+    "completion": "argcomplete",
     "app": "gradio",
 }
 
