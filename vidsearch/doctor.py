@@ -19,6 +19,7 @@ EXTRAS = {
     "speech": "faster_whisper",
     "ocr": "easyocr",
     "app": "gradio",
+    "watch": "watchdog",
 }
 
 

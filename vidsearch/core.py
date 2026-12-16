@@ -300,8 +300,8 @@ class VidSearch:
         after = sum(1 for s in self.screen_text.segments if s["video"] == video)
         return {"words": words_removed, "segments": before - after}
 
-    def add_path(self, path: str, workers: int = 1, incremental: bool = False, save_to: Optional[str] = None,
-                 max_download_mb: int = DEFAULT_MAX_DOWNLOAD_MB) -> int:
+    def add_path(self, path: str, workers: int = 1, incremental: bool = False,
+                 save_to: Optional[str] = None, max_download_mb: int = DEFAULT_MAX_DOWNLOAD_MB) -> int:
         """Index a video file, a folder of videos, or a remote http(s) URL.
 
         With `incremental=True`, videos that are already in the manifest with the

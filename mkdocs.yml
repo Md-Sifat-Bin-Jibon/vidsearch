@@ -10,6 +10,7 @@ nav:
   - Command-line reference:
       - Overview: cli/index.md
       - Indexing: cli/indexing.md
+      - Watching a folder: cli/watch.md
       - Speech and on-screen text: cli/speech-ocr.md
       - Searching: cli/search.md
       - Output: cli/output.md
