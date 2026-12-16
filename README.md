@@ -30,6 +30,7 @@ vidsearch search "dog jumping into a pool" --top-per-video 2  # return at most t
 vidsearch search "dog jumping into a pool" --export clips/   # save a +/-3s clip per hit (needs ffmpeg)
 vidsearch search --image photo.jpg        # find closest moments by image
 vidsearch search "dog" --html report.html # export results with thumbnails
+vidsearch search "dog" --format "{time} {video}"   # one custom line per hit, for scripts
 vidsearch info                            # show what an index contains (encoder, frames, videos, ...)
 vidsearch doctor                          # check your setup (Python, torch, CUDA/MPS, ffmpeg, extras, model cache)
 ```

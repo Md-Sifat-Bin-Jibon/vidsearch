@@ -13,6 +13,7 @@ from .cli_flags import _shared, register_all
 from .cli_flags._config import apply_defaults
 from .core import VidSearch, fmt_ts
 from .export import ensure_ffmpeg, export_clips, write_csv, write_srt
+from .output_format import check_template, format_hit
 from .registry import OCRS, TRANSCRIBERS, get
 from .report import write_html_report
 
@@ -49,25 +50,35 @@ def _osc8(uri: str, text: str) -> str:
     return f"\x1b]8;;{uri}\x1b\\{text}\x1b]8;;\x1b\\"
 
 
-def _print_results(res, as_json: bool, links: bool = True, color: bool = True):
+def _file_link(video: str, text: str) -> str:
+    """Wrap ``text`` in a clickable link to ``video``: its URL if remote, else a file:// URI."""
+    if video.startswith(("http://", "https://")):  # remote videos link to their source URL
+        return _osc8(video, text)
+    return _osc8("file://" + pathname2url(os.path.abspath(video)), text)
+
+
+def _print_results(res, as_json: bool, links: bool = True, color: bool = True, fmt=None):
     if as_json:
         print(json.dumps(res, indent=2))
+        return
+    use_links = links and getattr(sys.stdout, "isatty", lambda: False)()
+    if fmt is not None:  # --format: exactly one line per hit on stdout, nothing else
+        if not res:
+            print("No matches found.", file=sys.stderr)
+        for r in res:
+            print(format_hit(r, fmt, link=_file_link if use_links else None))
+        _warn_if_weak(res)
         return
     if not res:
         print("No matches found.")
         return
-    use_links = links and getattr(sys.stdout, "isatty", lambda: False)()
     top = res[0]["score"]
     for r in res:
         bar = ("█" if color else "#") * max(1, round(10 * r["score"] / top)) if top > 0 else ""
         tag = {"speech": "🗣", "screen": "🔤"}.get(r.get("source"), "👁") if color else ""
         name = os.path.basename(r["video"])
         if use_links:
-            video = r["video"]
-            if video.startswith(("http://", "https://")):  # remote videos link to their source URL
-                name = _osc8(video, name)
-            else:
-                name = _osc8("file://" + pathname2url(os.path.abspath(video)), name)
+            name = _file_link(r["video"], name)
         line = f"{r['time']:>8}  {bar:<10}"
         if tag:
             line += f"  {tag}"
@@ -76,9 +87,14 @@ def _print_results(res, as_json: bool, links: bool = True, color: bool = True):
             snippet = r["text"] if len(r["text"]) <= 70 else r["text"][:67] + "..."
             line += f'  "{snippet}"'
         print(line)
-    if top < LOW_SCORE:
+    _warn_if_weak(res)
+
+
+def _warn_if_weak(res) -> None:
+    """Hint on stderr when even the best hit is unlikely to be what the user is looking for."""
+    if res and res[0]["score"] < LOW_SCORE:
         print(
-            f"No strong match found (best score {top:.3f}). Try rephrasing the query, "
+            f"No strong match found (best score {res[0]['score']:.3f}). Try rephrasing the query, "
             "re-indexing at higher --fps, or a bigger --model.",
             file=sys.stderr,
         )
@@ -218,6 +234,10 @@ def main(argv=None):
     else:
         if a.image and a.query:
             raise SystemExit("Give either a text query or --image, not both.")
+        if a.format is not None:
+            if a.json:
+                raise SystemExit("Give either --json or --format, not both.")
+            check_template(a.format)  # fail before loading the index or the model
         if a.image and not os.path.isfile(a.image):
             raise SystemExit(f"File not found: {a.image}")
         options = {"videos": a.videos, "window": a.window, "t_min": a.t_from, "t_max": a.t_to, "sort": a.sort}
@@ -238,23 +258,23 @@ def main(argv=None):
         color = not (a.no_color or os.environ.get("NO_COLOR"))
         if a.image:
             res = vs.search_image(a.image, a.k, **options)
-            _print_results(res, a.json, links=not a.no_links, color=color)
+            _print_results(res, a.json, links=not a.no_links, color=color, fmt=a.format)
             _export(res, a.export)
             _write_outputs(res, a)
             if a.html:
                 write_html_report(res, a.html, query=os.path.basename(a.image))
-                if not a.json:
+                if not (a.json or a.format):
                     print(f"saved HTML report to {a.html}")
             return
         queries = [a.query] if a.query else iter(lambda: input("query> ").strip(), "")
         for q in queries:
             res = vs.search(q, a.k, mode=a.mode, **options)
-            _print_results(res, a.json, links=not a.no_links, color=color)
+            _print_results(res, a.json, links=not a.no_links, color=color, fmt=a.format)
             _export(res, a.export)
             _write_outputs(res, a)
             if a.html:
                 write_html_report(res, a.html, query=q)
-                if not a.json:
+                if not (a.json or a.format):
                     print(f"saved HTML report to {a.html}")
 
 
