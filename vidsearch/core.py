@@ -1,7 +1,7 @@
 import fnmatch
 import json
+import logging
 import os
-import sys
 from collections import Counter, deque
 from queue import Empty
 from typing import List, Optional
@@ -17,8 +17,11 @@ except ImportError:  # the progress bar is optional; indexing still works withou
 
 from . import encoders, extractors, indexes, transcribers  # noqa: F401  (registers plugins)
 from . import ocr as _ocr_plugins  # noqa: F401
+from .logsetup import progress_enabled
 from .registry import ENCODERS, EXTRACTORS, INDEXES, OCRS, TRANSCRIBERS, get
 from .transcript import TranscriptIndex, tokenize
+
+log = logging.getLogger(__name__)
 
 VIDEO_EXT = {".avi", ".flv", ".m4v", ".mkv", ".mov", ".mp4", ".mpeg", ".mpg", ".ts", ".webm", ".wmv"}
 
@@ -144,8 +147,9 @@ class VidSearch:
         key = source if source is not None else os.path.abspath(path)
         buf, metas, n = [], [], 0
         ocr_state: dict = {}
+        log.debug("decoding frames from %s", path)
         frames = self.extractor.frames(path)
-        if verbose and tqdm is not None:
+        if verbose and tqdm is not None and progress_enabled():
             # disable=None hides the bar when stderr is not a TTY (pipes, CI, --json)
             frames = tqdm(frames, desc=os.path.basename(key), unit="frame", disable=None)
         for t, img in frames:
@@ -161,7 +165,7 @@ class VidSearch:
             n += len(buf)
         self._finish_video(path, verbose, key=key)
         if verbose:
-            print(f"indexed {n} frames from {key}")
+            log.info("indexed %d frames from %s", n, key)
         return n
 
     def add_url(self, url: str, verbose=True, max_download_mb: int = DEFAULT_MAX_DOWNLOAD_MB) -> int:
@@ -185,7 +189,7 @@ class VidSearch:
                     suffix = ".mp4"
                 tmp, nbytes = download_to_temp(url, max_download_mb, suffix=suffix)
             if verbose:
-                print(f"downloaded {nbytes} bytes from {url}")
+                log.info("downloaded %s bytes from %s", nbytes, url)
             return self.add_video(tmp, verbose=verbose, source=url)
         finally:
             if tmp is not None:
@@ -213,9 +217,9 @@ class VidSearch:
         if self.ocr is not None:
             wm = self._drop_watermark_words(key)
             if verbose and wm["words"]:
-                print(
-                    f"dropped {wm['words']} watermark word(s) and {wm['segments']} "
-                    f"now-empty text segment(s) from {path}"
+                log.info(
+                    "dropped %s watermark word(s) and %s now-empty text segment(s) from %s",
+                    wm["words"], wm["segments"], path,
                 )
         if self.transcriber is not None:
             n_seg = 0
@@ -223,7 +227,7 @@ class VidSearch:
                 self.transcript.add(key, start, end, text)
                 n_seg += 1
             if verbose:
-                print(f"transcribed {n_seg} speech segments from {key}")
+                log.info("transcribed %d speech segments from %s", n_seg, key)
         try:  # tests (and torn files) may index paths the OS cannot stat; skip recording then
             st = os.stat(path)
         except OSError:
@@ -328,7 +332,7 @@ class VidSearch:
         """
         if is_url(path):
             if incremental and self._already_indexed(path):
-                print(f"skipping {path} (already indexed, unchanged)")
+                log.info("skipping %s (already indexed, unchanged)", path)
                 return 0
             return self.add_url(path, max_download_mb=max_download_mb)
         if os.path.isdir(path):
@@ -338,7 +342,7 @@ class VidSearch:
                     if os.path.splitext(f)[1].lower() in VIDEO_EXT:
                         fp = os.path.abspath(os.path.join(root, f))
                         if incremental and self._already_indexed(fp):
-                            print(f"skipping {f} (already indexed, unchanged)")
+                            log.info("skipping %s (already indexed, unchanged)", f)
                             continue
                         videos.append(fp)
             if workers > 1 and len(videos) > 1:
@@ -350,6 +354,7 @@ class VidSearch:
                     total += self.add_video(fp)
                     if save_to is not None:
                         self.save(save_to)  # checkpoint so an interrupted run only loses this file
+                        log.debug("saved checkpoint to %s", save_to)
                 except (SystemExit, Exception) as e:
                     failed.append(fp)
                     kept = None
@@ -358,21 +363,17 @@ class VidSearch:
                         if after is not None:
                             kept = after - before
                     if kept:
-                        print(
-                            f"{os.path.basename(fp)}: interrupted after {kept} frame(s) were indexed "
-                            f"(kept in the index): {e}",
-                            file=sys.stderr,
+                        log.warning(
+                            "%s: interrupted after %d frame(s) were indexed (kept in the index): %s",
+                            os.path.basename(fp), kept, e,
                         )
                     else:
-                        print(f"skipped {os.path.basename(fp)}: {e}", file=sys.stderr)
+                        log.warning("skipped %s: %s", os.path.basename(fp), e)
             if failed:
-                print(
-                    f"{len(failed)} file(s) could not be fully indexed; everything else was saved",
-                    file=sys.stderr,
-                )
+                log.warning("%d file(s) could not be fully indexed; everything else was saved", len(failed))
             return total
         if incremental and self._already_indexed(path):
-            print(f"skipping {os.path.basename(path)} (already indexed, unchanged)")
+            log.info("skipping %s (already indexed, unchanged)", os.path.basename(path))
             return 0
         return self.add_video(path)
 
@@ -452,18 +453,18 @@ class VidSearch:
                         e = errors[current]
                         kept = encoded_count.get(current, 0)
                         if kept:
-                            print(
-                                f"{os.path.basename(current)}: interrupted after {kept} frame(s) were "
-                                f"indexed (kept in the index): {e}",
-                                file=sys.stderr,
+                            log.warning(
+                                "%s: interrupted after %d frame(s) were indexed (kept in the index): %s",
+                                os.path.basename(current), kept, e,
                             )
                         else:
-                            print(f"skipped {os.path.basename(current)}: {e}", file=sys.stderr)
+                            log.warning("skipped %s: %s", os.path.basename(current), e)
                         failed.append(current)
                     else:
-                        print(f"indexed {encoded_count.get(current, 0)} frames from {current}")
+                        log.info("indexed %d frames from %s", encoded_count.get(current, 0), current)
                         if save_to is not None:
                             self.save(save_to)
+                            log.debug("saved checkpoint to %s", save_to)
                     head += 1
                     ocr_state = {}
                     start_next()
@@ -505,10 +506,7 @@ class VidSearch:
             queue.close()
             queue.join_thread()
         if failed:
-            print(
-                f"{len(failed)} file(s) could not be fully indexed; everything else was saved",
-                file=sys.stderr,
-            )
+            log.warning("%d file(s) could not be fully indexed; everything else was saved", len(failed))
         return total
 
     # ---- search ----

@@ -70,7 +70,8 @@ def test_add_path_no_warning_when_all_files_are_fine(tmp_path, capsys):
     (tmp_path / "good.mp4").write_bytes(b"junk")
 
     assert _vs().add_path(str(tmp_path)) == 2
-    assert capsys.readouterr().err == ""
+    # "indexed N frames ..." progress lines are expected on stderr; warnings are not
+    assert [line for line in capsys.readouterr().err.splitlines() if not line.startswith("indexed ")] == []
 
 
 def test_add_video_explicit_broken_file_still_raises(tmp_path):

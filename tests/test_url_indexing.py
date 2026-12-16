@@ -97,7 +97,7 @@ def test_add_path_indexes_url_and_keeps_url_identity(http_server, tmp_path, caps
     assert vs.add_path(url) == 2
     assert {m["video"] for m in vs.index.metas} == {url}  # URL, not the temp path
     assert vs.videos[url]["size"] == 4  # manifest records the downloaded size
-    assert "downloaded 4 bytes from" in capsys.readouterr().out
+    assert "downloaded 4 bytes from" in capsys.readouterr().err
     assert _leftover_temp_videos() == []  # temp file removed after indexing
 
 
@@ -109,7 +109,7 @@ def test_incremental_url_skips_unchanged_remote(http_server, tmp_path, capsys):
     vs.add_path(url)
     capsys.readouterr()
     assert vs.add_path(url, incremental=True) == 0
-    out = capsys.readouterr().out
+    out = capsys.readouterr().err
     assert "skipping" in out and url in out
     assert len(vs.index.metas) == 2  # nothing re-indexed
 
@@ -134,7 +134,7 @@ def test_size_cap_rejects_oversized_url_before_download(http_server, tmp_path, c
         vs.add_path(url, max_download_mb=1)
     assert vs.index.metas == []  # nothing was indexed
     assert _leftover_temp_videos() == []
-    assert "downloaded" not in capsys.readouterr().out
+    assert "downloaded" not in capsys.readouterr().err
 
 
 def test_stream_cut_off_when_server_sends_no_content_length():

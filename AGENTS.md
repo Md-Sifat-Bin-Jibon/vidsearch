@@ -41,6 +41,7 @@ pytest
 | Vectors | Encoders return `float32`, L2-normalized arrays of shape `(N, dim)` |
 | Errors | User-facing errors are clear one-liners (`SystemExit("File not found: …")`), not raw tracebacks |
 | Docs | Public classes/functions get a short docstring; update README if behaviour changes |
+| Output | Library code logs through `logging.getLogger(__name__)` and never prints; only `cli.py` writes results and status lines |
 | No dead code | No commented-out code, debug prints or unused files |
 
 ## Security

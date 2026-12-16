@@ -93,7 +93,7 @@ def test_cli_search_html_text_image_and_json(monkeypatch, tmp_path, capsys):
 
     text_report = tmp_path / "text_report.html"
     cli.main(["search", "red screen", "--html", str(text_report)])
-    out = capsys.readouterr().out
+    out = capsys.readouterr().err
     assert "saved HTML report" in out
     html_text = text_report.read_text(encoding="utf-8")
     assert "red screen" in html_text and "data:image/jpeg;base64," in html_text

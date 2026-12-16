@@ -169,7 +169,7 @@ def test_add_url_indexes_youtube_video_under_url_identity(fake_ytdlp, capsys):
     assert vs.add_path(url) == 2
     assert {m["video"] for m in vs.index.metas} == {url}  # URL, not the temp path
     assert vs.videos[url]["size"] == 128  # manifest records the downloaded size
-    assert "downloaded 128 bytes from" in capsys.readouterr().out
+    assert "downloaded 128 bytes from" in capsys.readouterr().err
     assert _leftover_temp_artifacts() == []  # temp file removed after indexing
 
 
