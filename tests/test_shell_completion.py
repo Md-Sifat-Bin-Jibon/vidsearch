@@ -72,3 +72,12 @@ def test_completes_index_backend_values(tmp_path):
 
 def test_completes_search_mode_choices(tmp_path):
     assert _complete("vidsearch search --mode h", tmp_path) == {"hybrid"}
+
+
+def test_completes_video_names_from_the_index(tmp_path):
+    db = tmp_path / "db"
+    db.mkdir()
+    (db / "config.json").write_text('{"videos": {"/v/lec1.mp4": {}, "/v/lec2.mp4": {}, "/v/intro.mp4": {}}}')
+    # as_posix: the shell-style split of COMP_LINE would read Windows backslashes as escapes
+    line = f"vidsearch search cats --db {db.as_posix()} --video l"
+    assert _complete(line, tmp_path) == {"lec1.mp4", "lec2.mp4"}

@@ -27,5 +27,6 @@ register-python-argcomplete --shell powershell vidsearch | Out-String | Invoke-E
 ```
 
 - In zsh, run `autoload -U compinit && compinit` before the `eval` line if your configuration does not already do it.
+- `vidsearch search --video <Tab>` offers the names of the videos in the index given by `--db` (default `.vidsearch`). Put `--db` before `--video` so completion knows which index to read. Only the index metadata is read, so no model is loaded and completion stays instant.
 - Completion works for the `vidsearch` command; `python -m vidsearch` is not completed.
 - Without the extra, `vidsearch` behaves exactly as before.
