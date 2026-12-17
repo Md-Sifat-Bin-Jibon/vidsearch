@@ -11,6 +11,7 @@ os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 from . import doctor
 from .cli_flags import _shared, register_all
 from .cli_flags._config import apply_defaults
+from .cli_flags.inspection import register_inspection
 from .core import VidSearch, fmt_ts
 from .export import ensure_ffmpeg, export_clips, write_csv, write_srt
 from .registry import OCRS, TRANSCRIBERS, get
@@ -136,12 +137,15 @@ def _show_info(db: str):
     print(f"index           {os.path.abspath(db)}")
     print(f"encoder         {vs.encoder_name}" + (f" ({enc_kw})" if enc_kw else ""))
     print(f"index backend   {vs.index_name}")
-    print(f"extractor       {vs.extractor_name} @ {vs.fps:g} fps")
+    fps = f"{vs.fps:g}" if isinstance(vs.fps, float) else vs.fps
+    print(f"extractor       {vs.extractor_name} @ {fps} fps")
     print(f"frames          {len(metas)}")
     print(f"videos          {len(by_video)}")
     print(f"speech          {len(vs.transcript)} segments")
     print(f"on-screen text  {len(vs.screen_text)} segments")
     print(f"size on disk    {_human_bytes(_disk_usage(db))}")
+    for message in vs._index_consistency.messages():
+        print(f"index settings  {message}")
     for v, s in sorted(by_video.items()):
         print(f"  {os.path.basename(v):<40} {s['frames']:>6} frames  {fmt_ts(s['t_min'])}-{fmt_ts(s['t_max'])}")
 
@@ -165,9 +169,8 @@ def main(argv=None):
     register_all(i, s)
 
     n = sub.add_parser("info", help="Show what an existing index contains")
-    n.add_argument("--db", default=".vidsearch")
-
-    sub.add_parser("doctor", help="Check your setup: Python, torch, CUDA/MPS, ffmpeg, extras, model cache")
+    d = sub.add_parser("doctor", help="Check your environment and index settings")
+    register_inspection(n, d)
 
     _enable_completion(p)
     a = p.parse_args(argv)
@@ -215,6 +218,8 @@ def main(argv=None):
         print(f"config          {config_path or '(none)'}")
     elif a.cmd == "doctor":
         print(doctor.render(doctor.collect()))
+        for message in doctor.index_diagnostics(a.db):
+            print(f"index settings  {message}")
     else:
         if a.image and a.query:
             raise SystemExit("Give either a text query or --image, not both.")
@@ -235,6 +240,9 @@ def main(argv=None):
         if a.export:
             ensure_ffmpeg()
         vs = VidSearch.load(a.db)
+        consistency = getattr(vs, "_index_consistency", None)
+        if consistency and consistency.mismatch:
+            print(f"Warning: {consistency.mismatch}", file=sys.stderr)
         color = not (a.no_color or os.environ.get("NO_COLOR"))
         if a.image:
             res = vs.search_image(a.image, a.k, **options)
