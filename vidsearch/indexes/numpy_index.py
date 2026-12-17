@@ -29,7 +29,15 @@ class NumpyIndex(Index):
 
     def save(self, path):
         os.makedirs(path, exist_ok=True)
-        np.save(os.path.join(path, "vectors.npy"), self.vecs)
+        vectors_path = os.path.normcase(os.path.realpath(os.path.join(path, "vectors.npy")))
+        # An unchanged, read-only mapping already on disk must not be truncated by np.save.
+        already_saved = (
+            isinstance(self.vecs, np.memmap)
+            and os.path.exists(vectors_path)
+            and os.path.normcase(os.path.realpath(self.vecs.filename)) == vectors_path
+        )
+        if not already_saved:
+            np.save(vectors_path, self.vecs)
         with open(os.path.join(path, "metas.json"), "w") as f:
             json.dump({"index": "numpy", "metas": self.metas}, f)
 

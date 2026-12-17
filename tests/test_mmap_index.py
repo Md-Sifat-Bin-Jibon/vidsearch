@@ -78,6 +78,18 @@ def test_mmap_index_can_be_extended_and_resaved(tmp_path):
     assert np.allclose(np.asarray(again.vecs), np.vstack([x, _vectors(24)[16:]]))
 
 
+def test_mmap_index_can_be_saved_to_another_path(tmp_path):
+    x = _vectors(16)
+    source, target = tmp_path / "source", tmp_path / "target"
+    original = _save(source, x)
+    loaded = NumpyIndex.load(str(source))
+    loaded.save(str(target))
+    copied = NumpyIndex.load(str(target))
+    assert copied.metas == original.metas
+    np.testing.assert_array_equal(copied.vecs, x)
+    assert (source / "vectors.npy").read_bytes() == (target / "vectors.npy").read_bytes()
+
+
 def test_vidsearch_load_keeps_mmap_and_search_works(tmp_path):
     vs = VidSearch(encoder="fake_mmap_enc", extractor="fake_mmap_frames")
     vs.add_video("a.mp4", verbose=False)
