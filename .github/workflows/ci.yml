@@ -17,7 +17,9 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       # Light deps only, like the test jobs: optional packages (torch, faiss, ...) are treated as untyped.
-      - run: pip install mypy numpy pillow
+      # av is installed so the PyAV extractors are really type-checked. Both versions are pinned so a new
+      # release cannot turn main red; av 16.x types time_base as Optional, so the None guards are exercised.
+      - run: pip install mypy==2.4.1 numpy pillow av==16.1.0
       - run: mypy
 
   test:

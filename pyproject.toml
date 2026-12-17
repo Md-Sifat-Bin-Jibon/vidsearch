@@ -21,7 +21,7 @@ speech = ["faster-whisper"]
 ocr = ["easyocr"]
 yt = ["yt-dlp"]
 completion = ["argcomplete>=3"]
-dev = ["pytest", "pytest-cov", "ruff", "mypy"]
+dev = ["pytest", "pytest-cov", "ruff", "mypy==2.4.1"]
 app = ["gradio==6.32.0"]
 
 [project.scripts]
