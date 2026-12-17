@@ -8,6 +8,8 @@ while more accurate (arXiv 2311.17049), and Apple reports the smallest sibling S
 matches ViT-B/16 zero-shot accuracy at 4.8x the speed. Measure the real gain on
 your hardware with the frames/sec report in the `indexed N frames` line.
 """
+from typing import Optional
+
 from ..registry import register_encoder
 from .siglip import SigLIPEncoder
 
@@ -16,6 +18,6 @@ from .siglip import SigLIPEncoder
 class MobileCLIPEncoder(SigLIPEncoder):
     """MobileCLIP-S1 (datacompdr): the fastest MobileCLIP variant in open_clip."""
 
-    def __init__(self, model: str = "MobileCLIP-S1", pretrained: str = "datacompdr", device: str = None,
-                 cache_dir: str = None):
+    def __init__(self, model: str = "MobileCLIP-S1", pretrained: str = "datacompdr", device: Optional[str] = None,
+                 cache_dir: Optional[str] = None):
         super().__init__(model=model, pretrained=pretrained, device=device, cache_dir=cache_dir)

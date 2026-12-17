@@ -37,10 +37,14 @@ class KeyframeExtractor(Extractor):
                     raise SystemExit(f"No video stream: {path}")
                 stream = container.streams.video[0]
                 stream.codec_context.skip_frame = "NONKEY"  # the decoder drops every frame that is not a keyframe
-                origin = stream.start_time * stream.time_base if stream.start_time is not None else None
+                origin = (
+                    stream.start_time * stream.time_base
+                    if stream.start_time is not None and stream.time_base is not None
+                    else None
+                )
                 last = None
                 for frame in container.decode(stream):
-                    if frame.pts is None:
+                    if frame.pts is None or frame.time_base is None:
                         continue
                     timestamp = frame.pts * frame.time_base
                     if origin is None:

@@ -12,7 +12,7 @@ class WhisperTranscriber(Transcriber):
     """Speech-to-text with faster-whisper (CPU friendly). Install: pip install "vidsearch[speech]"."""
 
     def __init__(self, model: str = "base", device: str = "auto", language: Optional[str] = None,
-                 cache_dir: str = None):
+                 cache_dir: Optional[str] = None):
         try:
             from faster_whisper import WhisperModel
         except ImportError as e:

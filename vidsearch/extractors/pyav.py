@@ -1,6 +1,6 @@
 import math
 from fractions import Fraction
-from typing import Iterator, Tuple
+from typing import Iterator, Tuple, Union
 
 from PIL import Image
 
@@ -25,7 +25,7 @@ class PyAVExtractor(Extractor):
     def frames(self, path: str) -> Iterator[Tuple[float, Image.Image]]:
         """Yield RGB frames and timestamps in seconds from the first frame."""
         origin = None
-        target = 0
+        target: Union[Fraction, int] = 0
         try:
             # If a seek fails or overshoots, reopen and finish sequentially from
             # the pending target. Previously yielded frames stay yielded once.
@@ -36,10 +36,10 @@ class PyAVExtractor(Extractor):
                     stream = container.streams.video[0]
                     can_seek = allow_seek and "mov" in container.format.name.split(",") and stream.duration is not None
                     end = None
-                    if stream.start_time is not None and stream.duration is not None:
+                    if stream.start_time is not None and stream.duration is not None and stream.time_base is not None:
                         end = (stream.start_time + stream.duration) * stream.time_base
                     previous_key = None
-                    key_gap = 0
+                    key_gap: Union[Fraction, int] = 0
                     after_seek = False
                     decoder = container.decode(stream)
                     while True:
@@ -48,7 +48,7 @@ class PyAVExtractor(Extractor):
                             if after_seek:
                                 break
                             return
-                        if frame.pts is None:
+                        if frame.pts is None or frame.time_base is None:
                             continue
                         timestamp = frame.pts * frame.time_base
                         if origin is None:
@@ -66,7 +66,7 @@ class PyAVExtractor(Extractor):
                         yield float(elapsed), frame.to_image()
                         target = (elapsed // self.interval + 1) * self.interval
                         if not (can_seek and key_gap and target - elapsed >= key_gap
-                                and end is not None and origin + target < end):
+                                and end is not None and stream.time_base is not None and origin + target < end):
                             continue
                         try:
                             container.seek(int((origin + target) / stream.time_base), stream=stream, backward=True)

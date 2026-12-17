@@ -20,7 +20,7 @@ Add a test in `tests/` and open a PR.
 
 ## Rules
 - One feature per PR
-- `ruff check . && pytest` must pass
+- `ruff check . && mypy && pytest` must pass
 - Be kind (see [Code of Conduct](CODE_OF_CONDUCT.md))
 
 ## Optional: pre-commit hooks
