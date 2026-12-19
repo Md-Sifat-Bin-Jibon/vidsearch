@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from vidsearch import cli
-from vidsearch.core import VidSearch
+from vidsearch.core import VidSearch, merge_hits
 from vidsearch.indexes.numpy_index import NumpyIndex
 from vidsearch.transcript import TranscriptIndex
 
@@ -55,6 +55,15 @@ def test_window_zero_disables_merging():
     assert len(res) == 3
 
 
+@pytest.mark.parametrize("window", [0.0, 0.5, 3.0])
+def test_merge_keeps_first_tie_at_the_boundary_and_preserves_other_videos(window):
+    first = (0.9, {"video": "a", "t": 1.0})
+    boundary = (0.9, {"video": "a", "t": 1.0 + window})
+    other = (0.9, {"video": "b", "t": 1.0})
+    outside = (0.8, {"video": "a", "t": 1.5 + window})
+    assert merge_hits([first, boundary, other, outside], window=window) == [first, other, outside]
+
+
 def test_cli_passes_window_to_search(monkeypatch):
     received = {}
 
@@ -69,8 +78,6 @@ def test_cli_passes_window_to_search(monkeypatch):
 
 
 def test_merge_hits_rejects_negative_window():
-    from vidsearch.core import merge_hits
-
     with pytest.raises(ValueError):
         merge_hits([(0.9, {"video": "/v/a.mp4", "t": 1.0})], window=-1)
 
