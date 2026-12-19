@@ -10,6 +10,24 @@ vidsearch index PATH [-o OUTPUT] [--fps FPS] [--index numpy|faiss|chroma|lancedb
 - In a directory, files with these extensions are indexed (case-insensitive): `.avi`, `.flv`, `.m4v`, `.mkv`, `.mov`, `.mp4`, `.mpeg`, `.mpg`, `.ts`, `.webm`, `.wmv`.
 - In a folder, a file that cannot be fully indexed is reported on stderr instead of aborting the run: a file that never opened is skipped, and one that fails mid-decode keeps the frames already decoded (the warning says how many). The index is still saved with everything that worked. Naming a broken file directly still fails with a clear error.
 
+## Previewing a run
+
+`--dry-run` lists the videos `vidsearch index` would pick up, with each one's length and an estimated frame count at
+`--fps`, then exits without loading a model or writing anything to `--out`:
+
+```text
+$ vidsearch index ./videos --dry-run
+would index 2 video(s), about 1250 frames at 1 fps:
+      ~610 frames     10:09  /home/me/videos/intro.mp4
+      ~640 frames     10:39  /home/me/videos/talks/keynote.mp4
+dry run: nothing was written to .vidsearch
+```
+
+With `--incremental` or `--resume` and an existing index in `--out`, it also lists the videos that would be skipped as
+already indexed and unchanged, and estimates with the index's saved `--fps`. The estimate is exact for the default
+`fixed_fps` extractor; `keyframes` and `scene` keep fewer frames. Remote URLs show `?`, since their length is only
+known after the download.
+
 ## Remote videos (http/https)
 
 - `vidsearch index https://example.com/video.mp4` streams the video to a temp file, indexes it through the normal pipeline, and deletes the temp file afterwards - even when the download or indexing fails. Only `http://` and `https://` URLs are supported; the URL (not the temp path) is what shows up in search results, `vidsearch info` and transcripts.

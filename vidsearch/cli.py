@@ -353,6 +353,11 @@ def main(argv=None):
             raise SystemExit(f"--max-download-mb must be >= 0 (0 disables the cap), got {a.max_download_mb}")
         existing = os.path.join(a.out, "config.json")
         incremental = a.incremental or a.resume
+        if a.dry_run:
+            from .dryrun import dry_run
+
+            dry_run(a.path, a.out, fps=a.fps, incremental=incremental)
+            return
         if incremental and os.path.exists(existing):
             # Resume from the saved index so old vectors/transcripts/manifest survive:
             # the saved encoder/extractor/fps settings are reused unchanged.
