@@ -5,6 +5,7 @@ vidsearch search [QUERY] [--db INDEX] [-k RESULTS] [--offset N] [--mode MODE] [-
 ```
 
 - Search modes are `auto`, `visual`, `speech`, `text`, and `hybrid`. The default database is `.vidsearch`, and the default result count is five.
+- With `--mode speech` or `--mode text`, searches use the saved transcript or on-screen text without loading or downloading visual model weights.
 - Use `--image PATH` **instead of** the text query for similarity search with an image file. Without text or an image, the CLI prompts for queries interactively.
 - Bangla text in speech and on-screen segments is normalized before matching: Unicode NFC, zero-width joiners removed, and common inflectional endings stripped on both the query and the segments - so a query for সোনা also matches সোনার, and বই matches বইগুলো or বইটি. English tokens are unchanged.
 
