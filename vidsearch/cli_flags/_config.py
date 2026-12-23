@@ -12,8 +12,10 @@ def configurable(parser: argparse.ArgumentParser, flag: str, *, default, allowed
     """Keep the built-in fallback separate so even an explicit CLI default wins."""
     action = parser.add_argument(flag, default=argparse.SUPPRESS, **kwargs)
     if not hasattr(parser, "config_flags"):
-        parser.config_flags = {}
-    parser.config_flags[action.dest] = (default, allowed if allowed is not None else action.choices)
+        parser.config_flags = {}  # type: ignore[attr-defined]  # argparse carries our own table
+    parser.config_flags[action.dest] = (  # type: ignore[attr-defined]
+        default, allowed if allowed is not None else action.choices,
+    )
     return action
 
 
@@ -67,22 +69,23 @@ def _validate(value, spec, source: str, *, env=False):
 
 def apply_defaults(args: argparse.Namespace, **parsers: argparse.ArgumentParser) -> Optional[Path]:
     """Check the whole file, then fill only missing flags of the selected command."""
-    path = Path.cwd() / ".vidsearch.toml"
-    if not path.is_file():
+    local = Path.cwd() / ".vidsearch.toml"
+    path: Optional[Path] = local
+    if not local.is_file():
         user_path = _user_config()
         path = user_path if user_path.is_file() else None
     config = _read(path) if path is not None else {}
     for section, values in config.items():
         if section not in parsers or not isinstance(values, dict):
             raise SystemExit(f"{path}: {section}: expected an [index] or [search] table")
-        flags = parsers[section].config_flags
+        flags = parsers[section].config_flags  # type: ignore[attr-defined]
         for key, value in values.items():
             if key not in flags:
                 raise SystemExit(f"{path}: {section}.{key}: unknown setting")
             values[key] = _validate(value, flags[key], f"{path}: {section}.{key}")
 
     if args.cmd in parsers:
-        for key, spec in parsers[args.cmd].config_flags.items():
+        for key, spec in parsers[args.cmd].config_flags.items():  # type: ignore[attr-defined]
             if hasattr(args, key):
                 continue
             env = f"VIDSEARCH_{args.cmd}_{key}".upper()

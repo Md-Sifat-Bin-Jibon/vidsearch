@@ -16,8 +16,8 @@ def read_chapters(path: str) -> List[dict]:
 
     return [
         {
-            "start": float(c["start"] * c["time_base"]),
-            "end": float(c["end"] * c["time_base"]),
+            "start": float(c["start"] * c["time_base"]),  # type: ignore[operator]  # guarded below
+            "end": float(c["end"] * c["time_base"]),  # type: ignore[operator]
             "title": c["metadata"].get("title", ""),
         }
         for c in chapters

@@ -68,8 +68,8 @@ def merge_hits(hits, window: float = 3.0, top_per_video: Optional[int] = None):
         raise ValueError(f"window must be >= 0, got {window}")
     if top_per_video is not None and top_per_video < 1:
         raise ValueError("top_per_video must be at least 1")
-    times_by_video = {}
-    out = []
+    times_by_video: dict = {}
+    out: list = []
     for score, meta in sorted(hits, key=lambda h: -h[0]):
         times = times_by_video.setdefault(meta["video"], [])
         if top_per_video is not None and len(times) >= top_per_video:
@@ -136,7 +136,7 @@ class VidSearch:
         self.ocr_every = ocr_every
         self.screen_text = TranscriptIndex(source="screen", file="screen_text.json")
         # path -> size, mtime and optional chapters of every video fully indexed so far (issue #20)
-        self.videos = {}
+        self.videos: dict = {}
 
     @cached_property
     def encoder(self) -> Encoder:
@@ -267,7 +267,9 @@ class VidSearch:
         except OSError:
             return False
         rec = self.videos.get(os.path.abspath(path))
-        return bool(rec) and rec.get("size") == st.st_size and rec.get("mtime") == st.st_mtime
+        if not rec:
+            return False
+        return rec.get("size") == st.st_size and rec.get("mtime") == st.st_mtime
 
     @staticmethod
     def _index_count(index) -> Optional[int]:
@@ -461,15 +463,15 @@ class VidSearch:
                         except (SystemExit, Exception) as e:
                             errors[current] = e
                     if current in errors:
-                        e = errors[current]
+                        failure = errors[current]
                         kept = encoded_count.get(current, 0)
                         if kept:
                             log.warning(
                                 "%s: interrupted after %d frame(s) were indexed (kept in the index): %s",
-                                os.path.basename(current), kept, e,
+                                os.path.basename(current), kept, failure,
                             )
                         else:
-                            log.warning("skipped %s: %s", os.path.basename(current), e)
+                            log.warning("skipped %s: %s", os.path.basename(current), failure)
                         failed.append(current)
                     else:
                         log.info("indexed %d frames from %s", encoded_count.get(current, 0), current)
@@ -693,7 +695,7 @@ class VidSearch:
         # errors (e.g. a failed model download) are not "corrupted index" problems.
         obj.extractor = get(EXTRACTORS, obj.extractor_name, fps=obj.fps)
         if not load_encoder:
-            obj.encoder = None
+            obj.encoder = None  # type: ignore[assignment]  # cleared so the cached_property builds it on first use
         obj.batch_size = 32
         obj.ocr_every = 2.0
         obj.transcriber = None

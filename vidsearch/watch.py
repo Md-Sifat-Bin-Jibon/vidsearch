@@ -93,7 +93,7 @@ def watch(
     folder = os.path.abspath(folder)
     events: "queue.Queue[str]" = queue.Queue()
 
-    class _Handler(FileSystemEventHandler):
+    class _Handler(FileSystemEventHandler):  # type: ignore[valid-type,misc]  # resolved at runtime by require_watchdog()
         def on_any_event(self, event):  # runs in the observer thread
             path = _event_path(event)
             if path is not None:

@@ -7,7 +7,8 @@ ORDER = 20
 
 
 def register(index, search) -> None:
-    configurable(index, "--encoder", default="siglip", allowed=ENCODERS).completer = offer(ENCODERS)
+    # .completer is argcomplete's own dynamic attribute on an argparse Action.
+    configurable(index, "--encoder", default="siglip", allowed=ENCODERS).completer = offer(ENCODERS)  # type: ignore[attr-defined]
     device = index.add_argument("--device", help="device for the encoder: cpu | cuda | mps (default: auto-detect)")
     device.completer = offer(["cpu", "cuda", "mps"])
     index.add_argument("--index", default="numpy", help="numpy | faiss | chroma").completer = offer(INDEXES)
