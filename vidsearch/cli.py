@@ -10,7 +10,7 @@ from urllib.request import pathname2url
 os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
 os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 
-from . import doctor, report
+from . import cli_watch, doctor, report
 from .cli_flags import _shared, register_all
 from .cli_flags._config import apply_defaults
 from .core import VidSearch, fmt_ts
@@ -195,6 +195,7 @@ def main(argv=None):
     n.add_argument("--db", default=".vidsearch")
 
     sub.add_parser("doctor", help="Check your setup: Python, torch, CUDA/MPS, ffmpeg, extras, model cache")
+    cli_watch.add_parser(sub)
 
     _enable_completion(p)
     a = p.parse_args(argv)
@@ -243,6 +244,8 @@ def main(argv=None):
         print(f"config          {config_path or '(none)'}")
     elif a.cmd == "doctor":
         print(doctor.render(doctor.collect()))
+    elif a.cmd == "watch":
+        cli_watch.run(a, index=i, search=s)
     else:
         if a.image and a.query:
             raise SystemExit("Give either a text query or --image, not both.")

@@ -5,6 +5,7 @@ Run `vidsearch index --help` or `vidsearch search --help` for the complete list 
 | Page | Covers |
 | --- | --- |
 | [Indexing](indexing.md) | `vidsearch index`: paths, encoders, extractors, `--workers`, `--incremental`, `--resume` |
+| [Watching a folder](watch.md) | `vidsearch watch`: index new videos as they arrive, `--settle`, known limitations |
 | [Speech and on-screen text](speech-ocr.md) | `--transcribe`, `--ocr` and their options |
 | [Searching](search.md) | `vidsearch search`: modes, filters, time ranges, result merging |
 | [Output](output.md) | `--json`, `--html`, `--csv`, `--srt`, `--export`, clickable links |

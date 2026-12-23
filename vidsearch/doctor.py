@@ -22,6 +22,7 @@ EXTRAS = {
     "yt": "yt_dlp",
     "completion": "argcomplete",
     "app": "gradio",
+    "watch": "watchdog",
 }
 
 

@@ -112,7 +112,7 @@ def test_extras_follow_installed_modules(monkeypatch):
     assert extras["speech"] is True
     assert extras["ocr"] is False
     assert set(extras) == {"pyav", "scene", "faiss", "chroma", "lancedb", "speech", "ocr", "yt", "completion",
-                           "app"}
+                           "app", "watch"}
 
 
 # ---- model cache ----

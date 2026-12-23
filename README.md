@@ -57,6 +57,13 @@ vidsearch index ./my_videos --ocr --ocr-langs en,bn
 vidsearch search "9 billion" --mode text
 ```
 
+### 👀 Keep an index up to date with a folder
+```bash
+pip install "vidsearch[watch]"
+vidsearch watch ./my_videos --db .vidsearch   # indexes new videos as they arrive; Ctrl+C to stop
+```
+See [Watching a folder](docs/cli/watch.md) for how it waits for copies to finish and its known limitations.
+
 ### Docker (CPU)
 ```bash
 docker build -t vidsearch .
