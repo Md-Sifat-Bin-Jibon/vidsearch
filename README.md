@@ -27,12 +27,14 @@ vidsearch search "dog jumping into a pool"
 vidsearch search "dog jumping into a pool" --video 'beach*'   # restrict results to matching videos (name or glob, repeatable)
 vidsearch search "dog jumping into a pool" --from 1:30 --to 5:00   # restrict to a time span (seconds or mm:ss)
 vidsearch search "dog jumping into a pool" --top-per-video 2  # return at most two hits from each video
+vidsearch search "dog jumping into a pool" --top-per-video 2 --offset 5 -k 5  # skip the first five hits (next page)
 vidsearch search "dog jumping into a pool" --export clips/   # save a +/-3s clip per hit (needs ffmpeg)
 vidsearch search --image photo.jpg        # find closest moments by image
 vidsearch search "dog" --html report.html # export results with thumbnails
 vidsearch search "dog" --format "{time} {video}"   # one custom line per hit, for scripts
 vidsearch info                            # show what an index contains (encoder, frames, videos, ...)
 vidsearch doctor                          # check your setup (Python, torch, CUDA/MPS, ffmpeg, extras, model cache)
+vidsearch doctor --json                   # machine-readable doctor report for scripts (schema v1)
 ```
 > If `vidsearch` isn't found, use `python -m vidsearch` instead.
 > Save recurring flags in [`.vidsearch.toml`](docs/cli/index.md#default-flags).

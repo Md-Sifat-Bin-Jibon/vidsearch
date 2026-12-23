@@ -1,5 +1,7 @@
 # PYTHON_ARGCOMPLETE_OK
 import argparse
+import contextlib
+import io
 import json
 import logging
 import os
@@ -12,6 +14,8 @@ os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 
 from . import cli_watch, doctor, report
 from .cli_flags import _shared, register_all
+from .chapters import video_chapters
+from .cli_flags import _doctor, _shared, register_all
 from .cli_flags._config import apply_defaults
 from .core import VidSearch, fmt_ts
 from .export import ensure_ffmpeg, export_clips, write_csv, write_srt
@@ -111,6 +115,8 @@ def _print_results(res, as_json: bool, links: bool = True, color: bool = True,
         if tag:
             line += f"  {tag}"
         line += f"  {name}"
+        if r.get("chapter"):
+            line += f"  [{r['chapter']}]"
         if r.get("text"):
             snippet = r["text"] if len(r["text"]) <= 70 else r["text"][:67] + "..."
             line += f'  "{snippet}"'
@@ -186,8 +192,14 @@ def _show_info(db: str):
     print(f"speech          {len(vs.transcript)} segments")
     print(f"on-screen text  {len(vs.screen_text)} segments")
     print(f"size on disk    {_human_bytes(_disk_usage(db))}")
+    for v, record in vs.videos.items():
+        if v not in by_video and isinstance(record, dict) and record.get("chapters"):
+            by_video[v] = {"frames": 0, "t_min": 0, "t_max": 0}
     for v, s in sorted(by_video.items()):
-        print(f"  {os.path.basename(v):<40} {s['frames']:>6} frames  {fmt_ts(s['t_min'])}-{fmt_ts(s['t_max'])}")
+        span = f"  {fmt_ts(s['t_min'])}-{fmt_ts(s['t_max'])}" if s["frames"] else ""
+        print(f"  {os.path.basename(v):<40} {s['frames']:>6} frames{span}")
+        for start, end, title in video_chapters(vs.videos.get(v, {})):
+            print(f"    {fmt_ts(start)}-{fmt_ts(end)}  {title}")
 
 
 def _write_outputs(res, args):
@@ -197,6 +209,117 @@ def _write_outputs(res, args):
         if path:
             writer(res, path)
             log.info("saved %s", path)
+
+
+def _page(results, k, offset):
+    """Return the requested page of a result list."""
+    if offset:
+        return results[offset:offset + k]
+    return results
+
+
+def _flush_stream(stream) -> None:
+    """Best-effort flush that never blocks stdout restoration."""
+    if stream is None or getattr(stream, "closed", False):
+        return
+    flush = getattr(stream, "flush", None)
+    if flush is not None:
+        try:
+            flush()
+        except Exception:
+            pass
+
+
+@contextlib.contextmanager
+def _quiet_stdout():
+    """Keep probe output off stdout (Python-level and fd 1) without temp files."""
+    orig_stdout = sys.stdout
+    _flush_stream(orig_stdout)
+    if sys.__stdout__ is not orig_stdout:
+        _flush_stream(sys.__stdout__)
+
+    saved_fd = None
+    devnull_fd = None
+    try:
+        saved_fd = os.dup(1)
+        devnull_fd = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull_fd, 1)
+    except (OSError, ValueError):
+        if saved_fd is not None:
+            try:
+                os.close(saved_fd)
+            except OSError:
+                pass
+            saved_fd = None
+        if devnull_fd is not None and devnull_fd != 1:
+            try:
+                os.close(devnull_fd)
+            except OSError:
+                pass
+        devnull_fd = None
+    else:
+        if devnull_fd != 1:
+            try:
+                os.close(devnull_fd)
+            except OSError:
+                pass
+            devnull_fd = None
+
+    quiet = None
+    quiet_buffer = None
+    try:
+        quiet_buffer = io.BytesIO()
+        quiet = io.TextIOWrapper(quiet_buffer, encoding="utf-8", errors="replace", write_through=True)
+        sys.stdout = quiet
+    except Exception:
+        if quiet is not None:
+            try:
+                quiet.close()
+            except Exception:
+                pass
+        if quiet_buffer is not None:
+            try:
+                quiet_buffer.close()
+            except Exception:
+                pass
+        quiet = None
+        quiet_buffer = None
+
+    try:
+        yield
+    finally:
+        try:
+            current_stdout = sys.stdout
+            seen = set()
+            for stream in (orig_stdout, sys.__stdout__, current_stdout):
+                if stream is None or stream is quiet or id(stream) in seen:
+                    continue
+                seen.add(id(stream))
+                _flush_stream(stream)
+        finally:
+            try:
+                sys.stdout = orig_stdout
+            finally:
+                if saved_fd is not None:
+                    try:
+                        os.dup2(saved_fd, 1)
+                    except OSError:
+                        pass
+                    finally:
+                        try:
+                            os.close(saved_fd)
+                        except OSError:
+                            pass
+                if quiet is not None:
+                    try:
+                        quiet.close()
+                    except Exception:
+                        pass
+                if quiet_buffer is not None:
+                    try:
+                        quiet_buffer.close()
+                    except Exception:
+                        pass
 
 
 def main(argv=None):
@@ -212,6 +335,8 @@ def main(argv=None):
     n.add_argument("--db", default=".vidsearch")
 
     sub.add_parser("doctor", help="Check your setup: Python, torch, CUDA/MPS, ffmpeg, extras, model cache")
+    d = sub.add_parser("doctor", help="Check your setup: Python, torch, CUDA/MPS, ffmpeg, extras, model cache")
+    _doctor.register(d)
     cli_watch.add_parser(sub)
 
     _enable_completion(p)
@@ -261,9 +386,17 @@ def main(argv=None):
         print(f"config          {config_path or '(none)'}")
     elif a.cmd == "doctor":
         print(doctor.render(doctor.collect()))
+        if a.json:
+            with _quiet_stdout():
+                info = doctor.collect()
+            print(json.dumps(doctor.json_info(info), indent=2))
+        else:
+            print(doctor.render(doctor.collect()))
     elif a.cmd == "watch":
         cli_watch.run(a, index=i, search=s)
     else:
+        if a.offset < 0:
+            raise SystemExit(f"--offset must be >= 0, got {a.offset}")
         if a.image and a.query:
             raise SystemExit("Give either a text query or --image, not both.")
         if a.format is not None:
@@ -286,10 +419,12 @@ def main(argv=None):
             )
         if a.export:
             ensure_ffmpeg()
+        request_k = a.k + a.offset
         vs = VidSearch.load(a.db)
         color = not (a.no_color or os.environ.get("NO_COLOR"))
         if a.image:
             res = vs.search_image(a.image, a.k, **options)
+            res = _page(vs.search_image(a.image, request_k, **options), a.k, a.offset)
             _print_results(res, a.json, links=not a.no_links, color=color,
                            json_thumbs=a.json_thumbs, fmt=a.format)
             _export(res, a.export)
@@ -303,6 +438,7 @@ def main(argv=None):
         queries = [a.query] if a.query else iter(lambda: input("query> ").strip(), "")
         for q in queries:
             res = vs.search(q, a.k, mode=a.mode, **options)
+            res = _page(vs.search(q, request_k, mode=a.mode, **options), a.k, a.offset)
             found = found or bool(res)
             _print_results(res, a.json, links=not a.no_links, color=color,
                            json_thumbs=a.json_thumbs, fmt=a.format)
@@ -336,4 +472,5 @@ def run(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    sys.exit(run())
     sys.exit(run())

@@ -1,7 +1,7 @@
 # Searching
 
 ```text
-vidsearch search [QUERY] [--db INDEX] [-k RESULTS] [--mode MODE] [--json]
+vidsearch search [QUERY] [--db INDEX] [-k RESULTS] [--offset N] [--mode MODE] [--json]
 ```
 
 - Search modes are `auto`, `visual`, `speech`, `text`, and `hybrid`. The default database is `.vidsearch`, and the default result count is five.
@@ -19,3 +19,9 @@ vidsearch search [QUERY] [--db INDEX] [-k RESULTS] [--mode MODE] [--json]
 - Hits from the same video that land within 3 seconds of each other are merged into one (best score wins). Change that with `--window SECONDS`, e.g. `--window 0` to keep every frame hit.
 - Results are sorted by score by default. Use `--sort time` to list the top matches in chronological order instead.
 - When the best score is very low, a `No strong match found` hint is printed to stderr with suggestions; `--json` output is never affected.
+
+## Paging
+
+- Use `--offset N` with `-k K` to skip the first N hits and return up to K more. N must be a non-negative integer and defaults to 0; `--offset 10 -k 10` asks for the second page. Omitting `--offset` or passing `--offset 0` behaves like before.
+- Pagination is applied last: filtering (`--video`, `--from`, `--to`), merging (`--window`), the per-video cap (`--top-per-video`), and ordering (`--sort`) all happen before the offset is skipped. This also works for interactive queries and `--image` search.
+- With `--sort time`, candidates are still selected by relevance before the chronological sort, and each page recomputes its own `N+K` candidate set. Paging can therefore move hits between pages or repeat them. For a stable chronological view, fetch the whole set you need in a single query (a large enough `-k` plus a narrow time range) instead of paging.

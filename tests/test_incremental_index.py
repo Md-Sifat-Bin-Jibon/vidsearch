@@ -6,12 +6,17 @@ the unchanged ones, and new or changed files are appended to the existing index.
 """
 import json
 import os
+import sys
+from contextlib import nullcontext
+from fractions import Fraction
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from PIL import Image
 
 from vidsearch import cli
+from vidsearch.chapters import video_chapters
 from vidsearch.core import VidSearch
 from vidsearch.indexes.numpy_index import NumpyIndex
 from vidsearch.transcript import TranscriptIndex
@@ -228,3 +233,53 @@ def test_cli_default_build_does_not_load(monkeypatch, tmp_path):
     assert calls["incremental"] is False
     assert "loaded" not in calls  # fresh VidSearch(...) built instead of load()
     assert "init" in calls
+
+
+def test_chapters_survive_reload_and_label_hits_at_boundaries(tmp_path, monkeypatch, capsys):
+    chapters = [
+        {"start": 0, "end": 1000, "time_base": Fraction(1, 1000), "metadata": {"title": "Intro"}},
+        {"start": 1000, "end": 2000, "time_base": Fraction(1, 1000), "metadata": {"title": "Lesson"}},
+    ]
+    container = SimpleNamespace(chapters=lambda: chapters)
+    monkeypatch.setitem(sys.modules, "av", SimpleNamespace(open=lambda path: nullcontext(container)))
+    video = tmp_path / "lecture.mp4"
+    video.touch()
+    url = "https://example.org/lecture.mp4"
+    vs = _vs()
+    vs.add_video(str(video), verbose=False, source=url)
+    vs.transcript.add(url, 2.0, 3.0, "outside")
+    vs.save(str(tmp_path))
+    video.unlink()
+
+    loaded = _loaded(tmp_path)
+    hits = loaded.search("frame", mode="visual", window=0, sort="time")
+    assert [hit["chapter"] for hit in hits] == ["Intro", "Lesson"]
+    assert "chapter" not in loaded.search("outside", mode="speech")[0]
+    cli._print_results(hits, as_json=False)
+    assert "Lesson" in capsys.readouterr().out
+    cli.main(["info", "--db", str(tmp_path)])
+    out = capsys.readouterr().out
+    assert "0:00-0:01  Intro" in out
+    assert "0:01-0:02  Lesson" in out
+
+
+@pytest.mark.parametrize("av", [None, SimpleNamespace(open=lambda path: nullcontext(SimpleNamespace(chapters=list)))])
+def test_no_chapters_keeps_existing_results(tmp_path, monkeypatch, av):
+    monkeypatch.setitem(sys.modules, "av", av)
+    video = tmp_path / "plain.mp4"
+    video.touch()
+    vs = _vs()
+    vs.add_video(str(video), verbose=False)
+    assert "chapters" not in vs.videos[str(video)]
+    assert "chapter" not in vs.search("frame")[0]
+
+
+def test_chapter_labels_handle_untitled_and_invalid_metadata():
+    record = {"chapters": [
+        {"start": 0, "end": 1},
+        {"start": 1, "end": 2, "title": "Text\nnext"},
+        {"start": 3, "end": 2, "title": "Backwards"},
+        {"start": 3, "end": "inf"},
+        None,
+    ]}
+    assert list(video_chapters(record)) == [(0, 1, "Chapter 1"), (1, 2, "Text next")]
