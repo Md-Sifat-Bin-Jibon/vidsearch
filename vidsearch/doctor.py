@@ -18,6 +18,7 @@ EXTRAS = {
     "chroma": "chromadb",
     "lancedb": "lancedb",
     "speech": "faster_whisper",
+    "diarize": "pyannote.audio",
     "ocr": "easyocr",
     "yt": "yt_dlp",
     "completion": "argcomplete",

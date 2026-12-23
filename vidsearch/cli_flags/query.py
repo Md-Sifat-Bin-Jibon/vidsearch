@@ -52,6 +52,9 @@ def register(index, search) -> None:
     search.add_argument("--video", dest="videos", action="append", metavar="NAME_OR_GLOB",
                         help="restrict results to matching videos, e.g. --video lecture1.mp4 "
                              "or --video 'lecture*' (repeat)").completer = complete_videos
+    search.add_argument("--speaker", dest="speakers", action="append", metavar="LABEL",
+                        help="restrict results to one speaker, e.g. --speaker SPEAKER_00 (repeat); "
+                             "the index must have been built with --transcribe --diarize")
     search.add_argument("--top-per-video", type=int, metavar="N", help="return at most N hits per video")
     search.add_argument("--window", type=float, default=3.0, metavar="SECONDS",
                         help="merge hits from the same video within SECONDS (default: 3)")

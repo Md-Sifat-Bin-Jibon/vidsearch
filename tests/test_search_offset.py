@@ -75,6 +75,7 @@ class _FakeIndex:
         t_max=None,
         sort="score",
         top_per_video=None,
+        **kwargs,
     ):
         self.requested.append(k)
         return self.hits[:k]

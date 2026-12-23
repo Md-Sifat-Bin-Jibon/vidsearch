@@ -185,8 +185,8 @@ def test_extras_follow_installed_modules(monkeypatch):
     extras = doctor.extras_status()
     assert extras["speech"] is True
     assert extras["ocr"] is False
-    assert set(extras) == {"pyav", "scene", "faiss", "chroma", "lancedb", "speech", "ocr", "yt", "completion",
-                           "app", "watch"}
+    assert set(extras) == {"pyav", "scene", "faiss", "chroma", "lancedb", "speech", "diarize", "ocr", "yt",
+                           "completion", "app", "watch"}
 
 
 # ---- model cache ----
@@ -282,6 +282,7 @@ def test_json_info_matches_the_documented_contract():
         "chroma": False,
         "lancedb": False,
         "speech": True,
+        "diarize": False,
         "ocr": False,
         "yt": False,
         "completion": False,

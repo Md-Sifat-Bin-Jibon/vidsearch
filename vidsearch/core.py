@@ -17,11 +17,12 @@ try:
 except ImportError:  # the progress bar is optional; indexing still works without it
     tqdm = None
 
-from . import encoders, extractors, indexes, transcribers  # noqa: F401  (registers plugins)
+from . import diarizers, encoders, extractors, indexes, transcribers  # noqa: F401  (registers plugins)
 from . import ocr as _ocr_plugins  # noqa: F401
+from .diarizers.base import assign_speaker
 from .encoders.base import Encoder
 from .logsetup import progress_enabled
-from .registry import ENCODERS, EXTRACTORS, INDEXES, OCRS, TRANSCRIBERS, get
+from .registry import DIARIZERS, ENCODERS, EXTRACTORS, INDEXES, OCRS, TRANSCRIBERS, get
 from .transcript import TranscriptIndex, tokenize
 
 log = logging.getLogger(__name__)
@@ -122,6 +123,8 @@ class VidSearch:
         ocr=None,
         ocr_kw=None,
         ocr_every: float = 2.0,
+        diarizer=None,
+        diarizer_kw=None,
     ):
         self.encoder_name, self.index_name = encoder, index
         self.extractor_name, self.fps = extractor, fps
@@ -131,6 +134,7 @@ class VidSearch:
         self.index = get(INDEXES, index)
         self.batch_size = batch_size
         self.transcriber = get(TRANSCRIBERS, transcriber, **(transcriber_kw or {})) if transcriber else None
+        self.diarizer = get(DIARIZERS, diarizer, **(diarizer_kw or {})) if diarizer else None
         self.transcript = TranscriptIndex()
         self.ocr = get(OCRS, ocr, **(ocr_kw or {})) if ocr else None
         self.ocr_every = ocr_every
@@ -230,9 +234,24 @@ class VidSearch:
                     wm["words"], wm["segments"], path,
                 )
         if self.transcriber is not None:
+            # Diarization runs before transcription so each segment can be tagged with
+            # the speaker whose turn overlaps it most (issue #52). A diarization failure
+            # costs only the tags: indexing continues with untagged segments.
+            turns = []
+            if self.diarizer is not None:
+                try:
+                    turns = list(self.diarizer.turns(path))
+                    if verbose:
+                        log.info("diarized %d speaker turn(s) from %s", len(turns), path)
+                except SystemExit:
+                    raise  # install hint / auth hint must reach the user
+                except Exception as e:
+                    if verbose:
+                        log.warning("diarization failed, keeping untagged segments: %s", e)
             n_seg = 0
             for start, end, text in self.transcriber.segments(path):
-                self.transcript.add(key, start, end, text)
+                self.transcript.add(key, start, end, text,
+                                    speaker=assign_speaker(turns, start, end) if turns else None)
                 n_seg += 1
             if verbose:
                 log.info("transcribed %d speech segments from %s", n_seg, key)
@@ -521,7 +540,8 @@ class VidSearch:
         return total
 
     # ---- search ----
-    def _ranked_search(self, sources, k, videos, window, t_min, t_max, sort, top_per_video, hybrid=False):
+    def _ranked_search(self, sources, k, videos, window, t_min, t_max, sort, top_per_video, hybrid=False,
+                       speakers=None):
         fetch = k * 20 if videos else k * 5
         while True:
             hits = []
@@ -533,6 +553,10 @@ class VidSearch:
                     batch = [h for h in batch if match_video(h[1]["video"], videos)]
                 if t_min is not None or t_max is not None:
                     batch = [h for h in batch if time_overlaps(h[1], t_min, t_max)]
+                if speakers is not None:
+                    # --speaker: only speech hits carry a tag, so in every mode a hit
+                    # without a matching speaker label is dropped.
+                    batch = [h for h in batch if h[1].get("speaker") in speakers]
                 if hybrid and index is self.index:
                     # A full keyword match should outrank the best visual frame.
                     top = max((s for s, _ in batch), default=0)
@@ -556,6 +580,8 @@ class VidSearch:
         for s, m in ranked:
             r = {"score": round(s, 4), "video": m["video"], "t": m["t"], "time": fmt_ts(m["t"])}
             r["source"] = m.get("source", "visual")
+            if "speaker" in m:
+                r["speaker"] = m["speaker"]
             if "text" in m:
                 r["text"] = m["text"]
             for start, end, title in video_chapters(manifest.get(m["video"], {})):
@@ -569,14 +595,17 @@ class VidSearch:
 
     def search(self, query: str, k: int = 5, mode: str = "auto", videos: Optional[List[str]] = None,
                window: float = 3.0, t_min: Optional[float] = None, t_max: Optional[float] = None,
-               sort: str = "score", top_per_video: Optional[int] = None) -> List[dict]:
+               sort: str = "score", top_per_video: Optional[int] = None,
+               speakers: Optional[List[str]] = None) -> List[dict]:
         """mode: visual, speech, text (on-screen), hybrid, or auto (hybrid if any text index exists).
         videos: optional name/glob patterns; only hits from matching videos are returned.
         window: hits from the same video within `window` seconds are merged (best score kept).
         t_min/t_max: optional seconds; only hits overlapping that time span are returned.
         top_per_video: optional maximum number of hits from each video.
         sort: 'score' (default, best matches first) or 'time' (the top-k merged hits
-        in chronological order by timestamp, then video name)."""
+        in chronological order by timestamp, then video name).
+        speakers: optional labels (e.g. ['SPEAKER_00']); only speech hits tagged with one of
+        them are returned. The index must have been built with --transcribe --diarize."""
         if sort not in ("score", "time"):
             raise ValueError(f"Unknown sort '{sort}'. Use score or time.")
         if mode == "auto":
@@ -587,6 +616,18 @@ class VidSearch:
             raise SystemExit("This index has no transcript. Re-index with: vidsearch index <path> --transcribe")
         if mode == "text" and not len(self.screen_text):
             raise SystemExit("This index has no on-screen text. Re-index with: vidsearch index <path> --ocr")
+        if speakers:
+            if not len(self.transcript):
+                raise SystemExit("This index has no transcript. Re-index with: "
+                                 "vidsearch index <path> --transcribe --diarize")
+            tagged = {s["speaker"] for s in self.transcript.segments if "speaker" in s}
+            if not tagged:
+                raise SystemExit("This index has no speaker tags. Re-index with: "
+                                 "vidsearch index <path> --transcribe --diarize")
+            if not tagged.intersection(speakers):
+                raise SystemExit(
+                    f"No segments from {' or '.join(speakers)}. Speakers in this index: {', '.join(sorted(tagged))}"
+                )
         sources = []
         if mode in ("visual", "hybrid"):
             sources.append((self.index, self.encoder.encode_text([query])[0]))
@@ -595,7 +636,7 @@ class VidSearch:
         if mode in ("text", "hybrid"):
             sources.append((self.screen_text, query))
         return self._ranked_search(sources, k, videos, window, t_min, t_max, sort, top_per_video,
-                                   hybrid=mode == "hybrid")
+                                   hybrid=mode == "hybrid", speakers=speakers)
 
     def search_image(self, path: str, k: int = 5, videos: Optional[List[str]] = None,
                      window: float = 3.0, t_min: Optional[float] = None, t_max: Optional[float] = None,
