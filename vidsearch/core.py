@@ -3,6 +3,7 @@ import json
 import logging
 import os
 from collections import Counter, deque
+from functools import cached_property
 from queue import Empty
 from typing import List, Optional
 from urllib.parse import urlparse
@@ -18,6 +19,7 @@ except ImportError:  # the progress bar is optional; indexing still works withou
 
 from . import encoders, extractors, indexes, transcribers  # noqa: F401  (registers plugins)
 from . import ocr as _ocr_plugins  # noqa: F401
+from .encoders.base import Encoder
 from .logsetup import progress_enabled
 from .registry import ENCODERS, EXTRACTORS, INDEXES, OCRS, TRANSCRIBERS, get
 from .transcript import TranscriptIndex, tokenize
@@ -135,6 +137,11 @@ class VidSearch:
         self.screen_text = TranscriptIndex(source="screen", file="screen_text.json")
         # path -> size, mtime and optional chapters of every video fully indexed so far (issue #20)
         self.videos = {}
+
+    @cached_property
+    def encoder(self) -> Encoder:
+        """Construct a saved index's visual encoder on first use."""
+        return get(ENCODERS, self.encoder_name, **self.encoder_kw)
 
     # ---- indexing ----
     def add_video(self, path: str, verbose=True, source: Optional[str] = None) -> int:
@@ -629,8 +636,9 @@ class VidSearch:
     def load(cls, path: str, load_encoder: bool = True) -> "VidSearch":
         """Load a saved index from `path`.
 
-        With `load_encoder=False` the image/text encoder is not instantiated, which
-        avoids downloading the model for metadata-only commands like `vidsearch info`.
+        The encoder is constructed on first visual use, so speech-only and OCR-only
+        searches do not need its weights. With `load_encoder=False`, the encoder
+        remains None for metadata-only commands like `vidsearch info`.
         A broken or partial index folder surfaces as one clear one-liner instead of a
         raw KeyError/JSON traceback.
         """
@@ -684,7 +692,8 @@ class VidSearch:
         # Encoder/extractor instantiation stays outside the guard above: their own
         # errors (e.g. a failed model download) are not "corrupted index" problems.
         obj.extractor = get(EXTRACTORS, obj.extractor_name, fps=obj.fps)
-        obj.encoder = get(ENCODERS, obj.encoder_name, **obj.encoder_kw) if load_encoder else None
+        if not load_encoder:
+            obj.encoder = None
         obj.batch_size = 32
         obj.ocr_every = 2.0
         obj.transcriber = None

@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 from PIL import Image
 
 from vidsearch import cli
@@ -6,7 +7,7 @@ from vidsearch.core import VidSearch
 from vidsearch.encoders.base import Encoder
 from vidsearch.extractors.base import Extractor
 from vidsearch.ocr.base import OCR
-from vidsearch.registry import register_encoder, register_extractor, register_ocr
+from vidsearch.registry import ENCODERS, register_encoder, register_extractor, register_ocr
 
 
 @register_encoder("fake_ocr_enc")
@@ -66,8 +67,9 @@ def test_hybrid_includes_screen_text():
     assert res[0]["source"] == "screen" and res[0]["t"] == 2.0
 
 
-def test_screen_text_survives_save_load_and_cli(tmp_path, capsys):
+def test_screen_text_survives_save_load_and_cli(tmp_path, capsys, monkeypatch):
     _vs().save(str(tmp_path))
+    monkeypatch.setitem(ENCODERS, "fake_ocr_enc", lambda: pytest.fail("OCR search loaded the encoder"))
     loaded = VidSearch.load(str(tmp_path))
     assert len(loaded.screen_text) == 3
     cli.main(["search", "billion", "--db", str(tmp_path), "--mode", "text", "-k", "1"])

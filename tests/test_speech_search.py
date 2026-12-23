@@ -4,7 +4,7 @@ import pytest
 from vidsearch import cli
 from vidsearch.core import VidSearch
 from vidsearch.encoders.base import Encoder
-from vidsearch.registry import register_encoder, register_transcriber
+from vidsearch.registry import ENCODERS, register_encoder, register_transcriber
 from vidsearch.transcribers.base import Transcriber
 from vidsearch.transcript import TranscriptIndex, tokenize
 
@@ -83,8 +83,26 @@ def test_transcript_survives_save_and_load(tmp_path):
     assert loaded.search("thanks watching", k=1, mode="speech")[0]["t"] == 60.0
 
 
-def test_cli_prints_speech_snippet(tmp_path, capsys):
+def test_cli_prints_speech_snippet(tmp_path, capsys, monkeypatch):
     _indexed(tmp_path).save(str(tmp_path))
+    monkeypatch.setitem(ENCODERS, "fake_speech_enc", lambda: pytest.fail("speech search loaded the encoder"))
     cli.main(["search", "nine billion", "--db", str(tmp_path), "--mode", "speech", "-k", "1"])
     out = capsys.readouterr().out
     assert "0:30" in out and "nine billion" in out
+
+
+def test_loaded_index_initializes_visual_encoder_once(tmp_path, monkeypatch):
+    _indexed(tmp_path).save(str(tmp_path))
+    instances = []
+
+    def create():
+        encoder = FakeEncoder()
+        instances.append(encoder)
+        return encoder
+
+    monkeypatch.setitem(ENCODERS, "fake_speech_enc", create)
+    loaded = VidSearch.load(str(tmp_path))
+    assert not instances
+    assert {r["source"] for r in loaded.search("billion")} == {"speech", "visual"}
+    assert loaded.search("anything", mode="visual")[0]["source"] == "visual"
+    assert instances == [loaded.encoder]
