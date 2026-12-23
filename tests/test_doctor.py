@@ -1,8 +1,13 @@
 """`vidsearch doctor`: diagnostics that must never crash and never touch a model."""
+import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
+import textwrap
 import types
+from pathlib import Path
 
 import pytest
 
@@ -25,7 +30,15 @@ def _info(**overrides):
         "platform": "Linux-test",
         "torch": {"version": "2.5.0", "cuda_build": None, "cuda": False, "cuda_device": None, "mps": False},
         "ffmpeg": {"path": "/usr/bin/ffmpeg", "version": "7.1"},
-        "extras": {"pyav": True, "faiss": False, "chroma": False, "speech": True, "ocr": False, "app": False},
+        "extras": {
+            "pyav": True,
+            "scene": False,
+            "faiss": False,
+            "chroma": False,
+            "speech": True,
+            "ocr": False,
+            "app": False,
+        },
         "cache": {"path": "/home/u/.cache/huggingface/hub", "bytes": 800 * 1024 * 1024},
     }
     info.update(overrides)
@@ -39,6 +52,8 @@ def _bare_environment(monkeypatch, tmp_path):
         monkeypatch.setitem(sys.modules, module, None)
     monkeypatch.setitem(sys.modules, "torch", None)
     monkeypatch.setattr(doctor.shutil, "which", lambda name: None)
+    for var in ("VIDSEARCH_CACHE", "HF_HUB_CACHE", "HF_HOME", "XDG_CACHE_HOME"):
+        monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
 
 
@@ -78,6 +93,23 @@ def test_broken_torch_is_reported_not_raised(monkeypatch):
     assert "driver exploded" in doctor.torch_info()["error"]
 
 
+@pytest.mark.parametrize("error", [RuntimeError("meta finder broke"), ImportError("parent package broke")])
+def test_torch_discovery_error_is_reported_not_raised(error, monkeypatch):
+    monkeypatch.delitem(sys.modules, "torch", raising=False)
+
+    def boom(name):
+        raise error
+
+    monkeypatch.setattr(doctor.importlib.util, "find_spec", boom)
+    assert type(error).__name__ in doctor.torch_info()["error"]
+
+
+def test_torch_absent_from_find_spec_is_none(monkeypatch):
+    monkeypatch.delitem(sys.modules, "torch", raising=False)
+    monkeypatch.setattr(doctor.importlib.util, "find_spec", lambda name: None)
+    assert doctor.torch_info() is None
+
+
 # ---- ffmpeg ----
 
 
@@ -94,12 +126,54 @@ def test_ffmpeg_version_is_parsed(monkeypatch):
     assert doctor.ffmpeg_info() == {"path": "/usr/bin/ffmpeg", "version": "7.1"}
 
 
+def test_ffmpeg_version_is_parsed_from_bytes(monkeypatch):
+    out = b"ffmpeg version 7.1 Copyright (c) 2000-2026 the FFmpeg developers\r\nbuilt with \xff\n"
+    monkeypatch.setattr(doctor.shutil, "which", lambda name: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(
+        doctor.subprocess, "run", lambda cmd, **kwargs: subprocess.CompletedProcess(cmd, 0, stdout=out, stderr=b"")
+    )
+    assert doctor.ffmpeg_info() == {"path": "/usr/bin/ffmpeg", "version": "7.1"}
+
+
+def test_ffmpeg_real_invalid_bytes_do_not_print_a_traceback(monkeypatch, capfd):
+    real_run = subprocess.run
+
+    def fake_ffmpeg(cmd, **kwargs):
+        return real_run([sys.executable, "-c", "import os; os.write(1, bytes([255]))"], **kwargs)
+
+    monkeypatch.setattr(doctor.shutil, "which", lambda name: "qa-ffmpeg")
+    monkeypatch.setattr(doctor.subprocess, "run", fake_ffmpeg)
+    assert doctor.ffmpeg_info() == {"path": "qa-ffmpeg", "version": None}
+    captured = capfd.readouterr()
+    assert "Traceback" not in captured.err
+    assert "UnicodeDecodeError" not in captured.err
+
+
 def test_ffmpeg_that_cannot_run_still_reports_its_path(monkeypatch):
     def broken(cmd, **kwargs):
         raise OSError("exec format error")
 
     monkeypatch.setattr(doctor.shutil, "which", lambda name: "/usr/bin/ffmpeg")
     monkeypatch.setattr(doctor.subprocess, "run", broken)
+    assert doctor.ffmpeg_info() == {"path": "/usr/bin/ffmpeg", "version": None}
+
+
+def test_ffmpeg_undecodable_output_reports_path_without_version(monkeypatch):
+    def undecodable(cmd, **kwargs):
+        raise UnicodeDecodeError("gbk", b"\xff", 0, 1, "invalid byte")
+
+    monkeypatch.setattr(doctor.shutil, "which", lambda name: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(doctor.subprocess, "run", undecodable)
+    assert doctor.ffmpeg_info() == {"path": "/usr/bin/ffmpeg", "version": None}
+
+
+def test_ffmpeg_missing_stdout_reports_path_without_version(monkeypatch):
+    monkeypatch.setattr(doctor.shutil, "which", lambda name: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(
+        doctor.subprocess,
+        "run",
+        lambda cmd, **kwargs: subprocess.CompletedProcess(cmd, 0, stdout=None, stderr=""),
+    )
     assert doctor.ffmpeg_info() == {"path": "/usr/bin/ffmpeg", "version": None}
 
 
@@ -116,6 +190,12 @@ def test_extras_follow_installed_modules(monkeypatch):
 
 
 # ---- model cache ----
+
+
+def test_cache_dir_prefers_vidsearch_cache(monkeypatch, tmp_path):
+    monkeypatch.setenv("VIDSEARCH_CACHE", str(tmp_path / "vid"))
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
+    assert doctor.hf_cache_dir() == str(tmp_path / "vid" / "open_clip")
 
 
 def test_cache_dir_honours_hf_hub_cache(monkeypatch, tmp_path):
@@ -157,6 +237,113 @@ def test_dir_size_skips_symlinks(tmp_path):
 
 def test_dir_size_of_missing_folder_is_none(tmp_path):
     assert doctor.dir_size(str(tmp_path / "nope")) is None
+
+
+def test_dir_size_of_empty_folder_is_zero(tmp_path):
+    assert doctor.dir_size(str(tmp_path)) == 0
+
+
+def test_extras_status_survives_discovery_errors(monkeypatch):
+    real_has_module = doctor._has_module
+
+    def flaky(name):
+        if name == "faiss":
+            raise RuntimeError("broken meta path finder")
+        return real_has_module(name)
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.ModuleType("faster_whisper"))
+    monkeypatch.setattr(doctor, "_has_module", flaky)
+    extras = doctor.extras_status()
+    assert extras["faiss"] is False
+    assert extras["speech"] is True
+    assert set(extras) == set(doctor.EXTRAS)
+
+
+# ---- JSON contract ----
+
+
+def test_json_info_matches_the_documented_contract():
+    data = doctor.json_info(_info())
+    assert set(data) == {"schema_version", "versions", "torch_status", "devices", "extras", "cache"}
+    assert data["schema_version"] == 1
+    assert data["versions"] == {
+        "vidsearch": "0.2.0",
+        "python": "3.12.1",
+        "torch": "2.5.0",
+        "cuda_build": None,
+        "ffmpeg": "7.1",
+    }
+    assert data["torch_status"] == "ok"
+    assert data["devices"] == {"cuda": False, "mps": False, "cuda_device": None}
+    assert data["extras"] == {
+        "pyav": True,
+        "scene": False,
+        "faiss": False,
+        "chroma": False,
+        "lancedb": False,
+        "speech": True,
+        "ocr": False,
+        "yt": False,
+        "completion": False,
+        "watch": False,
+        "app": False,
+    }
+    assert data["cache"] == {"bytes": 800 * 1024 * 1024}
+    assert "path" not in data["cache"]
+
+
+@pytest.mark.parametrize(
+    ("torch", "status", "devices", "version", "cuda_build"),
+    [
+        (None, "missing", {"cuda": False, "mps": False, "cuda_device": None}, None, None),
+        ({"error": "RuntimeError: boom"}, "broken", {"cuda": False, "mps": False, "cuda_device": None}, None, None),
+        (
+            {"version": "2.5.0", "cuda_build": None, "cuda": False, "cuda_device": None, "mps": False},
+            "ok",
+            {"cuda": False, "mps": False, "cuda_device": None},
+            "2.5.0",
+            None,
+        ),
+        (
+            {"version": "2.5.0", "cuda_build": "12.4", "cuda": True, "cuda_device": "FakeGPU", "mps": False},
+            "ok",
+            {"cuda": True, "mps": False, "cuda_device": "FakeGPU"},
+            "2.5.0",
+            "12.4",
+        ),
+        (
+            {"version": "2.5.0", "cuda_build": None, "cuda": False, "cuda_device": None, "mps": True},
+            "ok",
+            {"cuda": False, "mps": True, "cuda_device": None},
+            "2.5.0",
+            None,
+        ),
+        (
+            {"version": "2.5.0", "cuda_build": "12.4", "cuda": False, "cuda_device": None, "mps": False},
+            "ok",
+            {"cuda": False, "mps": False, "cuda_device": None},
+            "2.5.0",
+            "12.4",
+        ),
+    ],
+)
+def test_json_info_torch_status_and_devices(torch, status, devices, version, cuda_build):
+    data = doctor.json_info(_info(torch=torch))
+    assert data["torch_status"] == status
+    assert data["devices"] == devices
+    assert data["versions"]["torch"] == version
+    assert data["versions"]["cuda_build"] == cuda_build
+
+
+def test_json_info_keeps_missing_ffmpeg_and_cache_nullable():
+    info = _info(
+        ffmpeg={"path": "/usr/bin/ffmpeg", "version": None},
+        cache={"path": "/c", "bytes": None},
+    )
+    data = doctor.json_info(info)
+    assert data["versions"]["ffmpeg"] is None
+    assert data["cache"]["bytes"] is None
+    assert doctor.json_info(_info(cache={"path": "/c", "bytes": 0}))["cache"]["bytes"] == 0
 
 
 # ---- report ----
@@ -214,6 +401,392 @@ def test_doctor_command_prints_the_report(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "python" in out
     assert "optional extras" in out
+
+
+def test_doctor_human_output_is_unchanged(monkeypatch, capsys):
+    info = _info()
+    monkeypatch.setattr(cli.doctor, "collect", lambda: info)
+    cli.main(["doctor"])
+    assert capsys.readouterr().out == doctor.render(info) + "\n"
+
+
+def test_doctor_json_prints_one_parseable_object(monkeypatch, capsys):
+    info = _info()
+    monkeypatch.setattr(cli.doctor, "collect", lambda: info)
+    cli.main(["doctor", "--json"])
+    assert json.loads(capsys.readouterr().out) == doctor.json_info(info)
+
+
+def test_doctor_json_quarantines_probe_stdout_in_process(monkeypatch, capsys):
+    info = _info()
+
+    def noisy_collect():
+        print("print-banner")
+        sys.stdout.buffer.write(b"binary-banner\n")
+        os.write(1, b"fd-banner\n")
+        return info
+
+    monkeypatch.setattr(cli.doctor, "collect", noisy_collect)
+    cli.main(["doctor", "--json"])
+    out = capsys.readouterr().out
+    assert json.loads(out) == doctor.json_info(info)
+    assert "banner" not in out
+
+
+def test_doctor_json_works_without_temp_files(monkeypatch, capsys):
+    def unavailable(*args, **kwargs):
+        raise PermissionError("temp unavailable")
+
+    monkeypatch.setattr(tempfile, "TemporaryFile", unavailable)
+    info = _info()
+    monkeypatch.setattr(cli.doctor, "collect", lambda: info)
+    cli.main(["doctor", "--json"])
+    assert json.loads(capsys.readouterr().out) == doctor.json_info(info)
+
+
+def test_doctor_json_still_captures_python_output_when_fd_setup_fails(monkeypatch, capsys):
+    def broken_dup(fd):
+        raise OSError("fd 1 unavailable")
+
+    monkeypatch.setattr(
+        cli,
+        "os",
+        types.SimpleNamespace(
+            dup=broken_dup,
+            open=os.open,
+            O_WRONLY=os.O_WRONLY,
+            devnull=os.devnull,
+            dup2=os.dup2,
+            close=os.close,
+        ),
+    )
+    info = _info()
+
+    def noisy_collect():
+        print("print-banner")
+        sys.stdout.buffer.write(b"binary-banner\n")
+        return info
+
+    monkeypatch.setattr(cli.doctor, "collect", noisy_collect)
+    cli.main(["doctor", "--json"])
+    out = capsys.readouterr().out
+    assert json.loads(out) == doctor.json_info(info)
+    assert "banner" not in out
+
+
+def test_doctor_output_tolerates_missing_stdout(monkeypatch):
+    info = _info()
+    monkeypatch.setattr(cli.doctor, "collect", lambda: info)
+    monkeypatch.setattr(sys, "stdout", None)
+    cli.main(["doctor", "--json"])
+    cli.main(["doctor"])
+
+
+def test_doctor_json_quarantines_probe_stdout(tmp_path):
+    script = tmp_path / "noisy_doctor.py"
+    script.write_text(
+        textwrap.dedent(
+            """
+            import os
+            import sys
+
+            from vidsearch import cli, doctor
+
+            info = {
+                "version": "test",
+                "python": {"version": "3.11", "executable": sys.executable},
+                "platform": "test",
+                "torch": {"version": "2.5.0", "cuda_build": "12.4", "cuda": True,
+                          "cuda_device": "FakeGPU", "mps": False},
+                "ffmpeg": {"path": "/ffmpeg", "version": "7.1"},
+                "extras": {name: False for name in doctor.EXTRAS},
+                "cache": {"path": "/cache", "bytes": 0},
+            }
+
+            saved_stdout = sys.stdout
+
+            def noisy():
+                print("print-banner")
+                sys.stdout.buffer.write(b"binary-banner\\n")
+                os.write(1, b"fd-banner\\n")
+                saved_stdout.write("saved-text-banner\\n")
+                saved_stdout.buffer.write(b"saved-buffer-banner\\n")
+                sys.__stdout__.write("dunder-text-banner\\n")
+                sys.__stdout__.buffer.write(b"dunder-buffer-banner\\n")
+                return info
+
+            doctor.collect = noisy
+            cli.main(["doctor", "--json"])
+            """
+        ).strip()
+        + "\n",
+        encoding="utf-8",
+    )
+    repo_root = Path(__file__).resolve().parents[1]
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(repo_root)
+    env["VIDSEARCH_CACHE"] = str(tmp_path / "cache")
+    proc = subprocess.run(
+        [sys.executable, str(script)],
+        cwd=repo_root,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    data = json.loads(proc.stdout)
+    assert data["versions"]["torch"] == "2.5.0"
+    assert data["devices"]["cuda"] is True
+    assert "banner" not in proc.stdout
+
+
+def test_real_cli_entrypoints_ignore_prebound_stdout(tmp_path):
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "sitecustomize.py").write_text(
+        "import builtins\nimport sys\nbuiltins._t0005_prebound_stdout = sys.stdout\n",
+        encoding="utf-8",
+    )
+    (site / "torch.py").write_text(
+        textwrap.dedent(
+            """
+            import builtins
+            import os
+            import sys
+            from types import SimpleNamespace
+
+            _prebound = getattr(builtins, "_t0005_prebound_stdout", None)
+            if _prebound is not None:
+                _prebound.write("torch-import-banner\\n")
+
+            __version__ = "2.5.0"
+            version = SimpleNamespace(cuda="12.4")
+
+            class _Cuda:
+                @staticmethod
+                def is_available():
+                    if _prebound is not None:
+                        _prebound.write("torch-prebound-text\\n")
+                        _prebound.buffer.write(b"torch-prebound-binary\\n")
+                    print("torch-dunder-text", file=sys.__stdout__)
+                    sys.__stdout__.buffer.write(b"torch-dunder-binary\\n")
+                    os.write(1, b"torch-fd-binary\\n")
+                    return True
+
+                @staticmethod
+                def get_device_name(index):
+                    return "QA-GPU"
+
+            cuda = _Cuda()
+
+            class _Mps:
+                @staticmethod
+                def is_available():
+                    return False
+
+            class _Backends:
+                mps = _Mps()
+
+            backends = _Backends()
+            """
+        ).strip()
+        + "\n",
+        encoding="utf-8",
+    )
+    repo_root = Path(__file__).resolve().parents[1]
+    console = Path(sys.executable).with_name("vidsearch.exe")
+    if not console.is_file():
+        console = Path(sys.executable).with_name("vidsearch")
+    if not console.is_file():
+        found = shutil.which("vidsearch")
+        if not found:
+            pytest.skip("vidsearch console script not installed")
+        console = Path(found)
+    env = os.environ.copy()
+    env["PYTHONPATH"] = os.pathsep.join([str(site), str(repo_root)])
+    env["VIDSEARCH_CACHE"] = str(tmp_path / "cache")
+    env["PYTHONIOENCODING"] = "utf-8"
+    commands = (
+        [str(console), "doctor", "--json"],
+        [sys.executable, "-m", "vidsearch", "doctor", "--json"],
+    )
+    for command in commands:
+        proc = subprocess.run(
+            command,
+            cwd=repo_root,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=60,
+        )
+        assert proc.returncode == 0, proc.stderr
+        data = json.loads(proc.stdout)
+        assert data["torch_status"] == "ok"
+        assert data["versions"]["torch"] == "2.5.0"
+        assert data["devices"]["cuda"] is True
+        assert data["devices"]["cuda_device"] == "QA-GPU"
+        assert "banner" not in proc.stdout
+
+
+def test_doctor_json_preserves_prebuffered_stdout(tmp_path):
+    script = tmp_path / "prebuffer_doctor.py"
+    script.write_text(
+        textwrap.dedent(
+            """
+            import sys
+
+            from vidsearch import cli, doctor
+
+            info = {
+                "version": "test",
+                "python": {"version": "3.11", "executable": sys.executable},
+                "platform": "test",
+                "torch": {"version": "2.5.0", "cuda_build": "12.4", "cuda": True,
+                          "cuda_device": "FakeGPU", "mps": False},
+                "ffmpeg": {"path": "/ffmpeg", "version": "7.1"},
+                "extras": {name: False for name in doctor.EXTRAS},
+                "cache": {"path": "/cache", "bytes": 0},
+            }
+
+            doctor.collect = lambda: info
+            sys.stdout.write('{"pre": "x", "report":')
+            cli.main(["doctor", "--json"])
+            sys.stdout.write("}")
+            """
+        ).strip()
+        + "\n",
+        encoding="utf-8",
+    )
+    repo_root = Path(__file__).resolve().parents[1]
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(repo_root)
+    env["VIDSEARCH_CACHE"] = str(tmp_path / "cache")
+    proc = subprocess.run(
+        [sys.executable, str(script)],
+        cwd=repo_root,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    data = json.loads(proc.stdout)
+    assert data["pre"] == "x"
+    assert data["report"]["schema_version"] == 1
+
+
+@pytest.mark.parametrize("failure", ["bytesio", "textio"])
+def test_doctor_json_degrades_when_stdout_wrapper_init_fails(failure, tmp_path):
+    script = tmp_path / "initfail_doctor.py"
+    script.write_text(
+        textwrap.dedent(
+            """
+            import io
+            import sys
+
+            from vidsearch import cli, doctor
+
+            orig = sys.stdout
+
+            def boom(*args, **kwargs):
+                raise OSError("simulated init failure")
+
+            if sys.argv[1] == "bytesio":
+                io.BytesIO = boom
+            else:
+                io.TextIOWrapper = boom
+
+            info = {
+                "version": "test",
+                "python": {"version": "3.11", "executable": sys.executable},
+                "platform": "test",
+                "torch": {"version": "2.5.0", "cuda_build": "12.4", "cuda": True,
+                          "cuda_device": "FakeGPU", "mps": False},
+                "ffmpeg": {"path": "/ffmpeg", "version": "7.1"},
+                "extras": {name: False for name in doctor.EXTRAS},
+                "cache": {"path": "/cache", "bytes": 0},
+            }
+
+            def noisy():
+                orig.write("orig-text-banner\\n")
+                orig.buffer.write(b"orig-buffer-banner\\n")
+                sys.__stdout__.write("dunder-text-banner\\n")
+                sys.__stdout__.buffer.write(b"dunder-buffer-banner\\n")
+                return info
+
+            doctor.collect = noisy
+            cli.main(["doctor", "--json"])
+            if sys.stdout is not orig:
+                raise SystemExit(17)
+            """
+        ).strip()
+        + "\n",
+        encoding="utf-8",
+    )
+    repo_root = Path(__file__).resolve().parents[1]
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(repo_root)
+    env["VIDSEARCH_CACHE"] = str(tmp_path / "cache")
+    proc = subprocess.run(
+        [sys.executable, str(script), failure],
+        cwd=repo_root,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    data = json.loads(proc.stdout)
+    assert data["schema_version"] == 1
+    assert data["devices"]["cuda"] is True
+    assert "banner" not in proc.stdout
+
+
+def test_doctor_help_lists_json(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["doctor", "--help"])
+    assert exc.value.code == 0
+    assert "--json" in capsys.readouterr().out
+
+
+def test_doctor_survives_undecodable_ffmpeg_in_both_modes(monkeypatch, capsys):
+    def undecodable(cmd, **kwargs):
+        raise UnicodeDecodeError("gbk", b"\xff", 0, 1, "invalid byte")
+
+    monkeypatch.setattr(doctor.shutil, "which", lambda name: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(doctor.subprocess, "run", undecodable)
+    cli.main(["doctor", "--json"])
+    data = json.loads(capsys.readouterr().out)
+    assert data["versions"]["ffmpeg"] is None
+
+    cli.main(["doctor"])
+    out = capsys.readouterr().out
+    assert "ffmpeg" in out
+    assert "found" in out
+
+
+def test_python_m_doctor_json_runs_clean(tmp_path):
+    env = os.environ.copy()
+    env["VIDSEARCH_CACHE"] = str(tmp_path / "cache")
+    env.pop("HF_HUB_CACHE", None)
+    proc = subprocess.run(
+        [sys.executable, "-m", "vidsearch", "doctor", "--json"],
+        cwd=Path(__file__).resolve().parents[1],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 0
+    data = json.loads(proc.stdout)
+    assert data["schema_version"] == 1
+    assert data["torch_status"] in {"ok", "missing", "broken"}
+    assert isinstance(data["devices"]["cuda"], bool)
 
 
 # ---- module lookup ----

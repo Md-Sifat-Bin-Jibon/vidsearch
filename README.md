@@ -34,6 +34,7 @@ vidsearch search "dog" --html report.html # export results with thumbnails
 vidsearch search "dog" --format "{time} {video}"   # one custom line per hit, for scripts
 vidsearch info                            # show what an index contains (encoder, frames, videos, ...)
 vidsearch doctor                          # check your setup (Python, torch, CUDA/MPS, ffmpeg, extras, model cache)
+vidsearch doctor --json                   # machine-readable doctor report for scripts (schema v1)
 ```
 > If `vidsearch` isn't found, use `python -m vidsearch` instead.
 > Save recurring flags in [`.vidsearch.toml`](docs/cli/index.md#default-flags).
