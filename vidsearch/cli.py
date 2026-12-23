@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import sys
+import traceback
 from urllib.request import pathname2url
 
 os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
@@ -45,6 +46,11 @@ def _enable_completion(parser: argparse.ArgumentParser) -> None:
         return
     argcomplete.autocomplete(parser)
 
+
+# Exit codes of `vidsearch`, so scripts can tell "nothing found" from "something went wrong".
+EXIT_OK = 0  # success; for `search`, at least one hit
+EXIT_NO_MATCHES = 1  # `search` ran fine but found nothing
+EXIT_ERROR = 2  # usage or runtime error (argparse uses 2 for usage errors too)
 
 LOW_SCORE = 0.05  # below this, the best hit is unlikely to be what the user is looking for
 JSON_THUMB_SIZE = 160
@@ -267,10 +273,12 @@ def main(argv=None):
                 write_html_report(res, a.html, query=os.path.basename(a.image))
                 if not a.json:
                     log.info("saved HTML report to %s", a.html)
-            return
+            return EXIT_OK if res else EXIT_NO_MATCHES
+        found = False
         queries = [a.query] if a.query else iter(lambda: input("query> ").strip(), "")
         for q in queries:
             res = vs.search(q, a.k, mode=a.mode, **options)
+            found = found or bool(res)
             _print_results(res, a.json, links=not a.no_links, color=color, json_thumbs=a.json_thumbs)
             _export(res, a.export)
             _write_outputs(res, a)
@@ -278,7 +286,28 @@ def main(argv=None):
                 write_html_report(res, a.html, query=q)
                 if not a.json:
                     log.info("saved HTML report to %s", a.html)
+        if a.query and not found:  # the interactive prompt always ends with EXIT_OK
+            return EXIT_NO_MATCHES
+    return EXIT_OK
+
+
+def run(argv=None) -> int:
+    """Console entry point: run ``main`` and turn its outcome into an exit code.
+
+    0 = success (for ``search``: hits found), 1 = no matches, 2 = usage or runtime error.
+    ``main`` itself still raises ``SystemExit("message")`` on errors, so Python callers are unaffected.
+    """
+    try:
+        return main(argv)
+    except SystemExit as e:
+        if e.code is None or isinstance(e.code, int):
+            raise  # argparse's own exits: --help is 0, a usage error is already 2
+        print(e.code, file=sys.stderr)
+        return EXIT_ERROR
+    except Exception:
+        traceback.print_exc()
+        return EXIT_ERROR
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(run())

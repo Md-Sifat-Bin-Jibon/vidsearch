@@ -103,7 +103,9 @@ def test_search_export_fails_fast_without_ffmpeg(monkeypatch):
 def test_python_dash_m_entrypoint(monkeypatch, capsys):
     _fake_load(monkeypatch, [])
     monkeypatch.setattr(sys, "argv", ["vidsearch", "search", "anything"])
-    runpy.run_module("vidsearch", run_name="__main__")
+    with pytest.raises(SystemExit) as e:
+        runpy.run_module("vidsearch", run_name="__main__")
+    assert e.value.code == 1  # no matches
     assert "No matches found." in capsys.readouterr().out
 
 

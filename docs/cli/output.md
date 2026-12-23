@@ -13,3 +13,25 @@
 - Status lines such as `indexed 120 frames from lecture.mp4`, `saved index to .vidsearch` or `exported clips/01_a_3s.mp4` go to **stderr**, so results on stdout stay clean when you pipe them.
 - `-q` / `--quiet` shows only warnings and errors (for example a file that was skipped or interrupted) and hides the progress bar. `-v` / `--verbose` adds debug details. The two cannot be combined, and both are available on `index` and `search`.
 - Results, `--json` output and the `No matches found.` line are never affected by either flag.
+
+## Exit codes
+
+`vidsearch` exits with a code that scripts can check without parsing the output:
+
+| Code | Meaning |
+|---|---|
+| `0` | Success. For `search`, at least one hit was found |
+| `1` | `search` ran fine but found no matches (`--json` still prints `[]`) |
+| `2` | Usage or runtime error, such as a bad flag or a missing index |
+
+```bash
+if vidsearch search "dog" --json > hits.json; then
+  echo "found something"
+elif [ $? -eq 1 ]; then
+  echo "no matches"
+else
+  echo "error"
+fi
+```
+
+The interactive prompt (`vidsearch search` with no query) exits `0` when you leave it.

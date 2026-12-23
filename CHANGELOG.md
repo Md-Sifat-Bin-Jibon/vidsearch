@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `vidsearch search` exits `1` when it finds no matches and `2` on a usage or runtime error, instead of `0` and `1`. Scripts that treated any non-zero exit as an error should check for `2` ([#175](https://github.com/Md-Sifat-Bin-Jibon/vidsearch/issues/175))
+
 ## [0.2.0] - 2026-12-02
 
 ### Added
