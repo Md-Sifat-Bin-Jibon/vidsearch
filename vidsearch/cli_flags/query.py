@@ -42,6 +42,10 @@ def complete_videos(parsed_args=None, **_):
 
 def register(index, search) -> None:
     configurable(search, "-k", type=int, default=5)
+    # Paging is per-invocation, so --offset is deliberately not settable from the config file:
+    # a stored default offset would silently hide the top results of every search.
+    search.add_argument("--offset", type=int, default=0, metavar="N",
+                        help="skip the first N results (default: 0)")
     configurable(search, "--mode", default="auto", choices=["auto", "visual", "speech", "text", "hybrid"])
     search.add_argument("--sort", default="score", choices=["score", "time"],
                         help="sort results by score (default) or time (chronological)")

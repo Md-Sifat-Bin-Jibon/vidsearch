@@ -208,6 +208,13 @@ def _write_outputs(res, args):
             log.info("saved %s", path)
 
 
+def _page(results, k, offset):
+    """Return the requested page of a result list."""
+    if offset:
+        return results[offset:offset + k]
+    return results
+
+
 def main(argv=None):
     _use_utf8_output()
     p = argparse.ArgumentParser(prog="vidsearch", description="Search inside videos with natural language.")
@@ -273,6 +280,8 @@ def main(argv=None):
     elif a.cmd == "watch":
         cli_watch.run(a, index=i, search=s)
     else:
+        if a.offset < 0:
+            raise SystemExit(f"--offset must be >= 0, got {a.offset}")
         if a.image and a.query:
             raise SystemExit("Give either a text query or --image, not both.")
         if a.format is not None:
@@ -295,10 +304,11 @@ def main(argv=None):
             )
         if a.export:
             ensure_ffmpeg()
+        request_k = a.k + a.offset
         vs = VidSearch.load(a.db)
         color = not (a.no_color or os.environ.get("NO_COLOR"))
         if a.image:
-            res = vs.search_image(a.image, a.k, **options)
+            res = _page(vs.search_image(a.image, request_k, **options), a.k, a.offset)
             _print_results(res, a.json, links=not a.no_links, color=color,
                            json_thumbs=a.json_thumbs, fmt=a.format)
             _export(res, a.export)
@@ -311,7 +321,7 @@ def main(argv=None):
         found = False
         queries = [a.query] if a.query else iter(lambda: input("query> ").strip(), "")
         for q in queries:
-            res = vs.search(q, a.k, mode=a.mode, **options)
+            res = _page(vs.search(q, request_k, mode=a.mode, **options), a.k, a.offset)
             found = found or bool(res)
             _print_results(res, a.json, links=not a.no_links, color=color,
                            json_thumbs=a.json_thumbs, fmt=a.format)
