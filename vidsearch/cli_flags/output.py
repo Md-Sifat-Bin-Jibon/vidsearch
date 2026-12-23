@@ -7,6 +7,9 @@ def register(index, search) -> None:
     search.add_argument("--json", action="store_true")
     search.add_argument("--json-thumbs", action="store_true",
                         help="with --json, add a small base64 JPEG thumbnail to each hit")
+    search.add_argument("--format", metavar="TEMPLATE",
+                        help="print one line per hit from a template, e.g. \"{time} {video} {score}\". "
+                             "Fields: time, seconds, video, path, score, source, text")
     search.add_argument("--html", help="write an HTML report with thumbnails to this path")
     search.add_argument("--export", metavar="DIR",
                         help="cut a +/-3s clip around each hit into DIR (needs ffmpeg)")
