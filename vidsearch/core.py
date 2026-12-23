@@ -2,6 +2,7 @@ import fnmatch
 import json
 import logging
 import os
+import tempfile
 from collections import Counter, deque
 from functools import cached_property
 from queue import Empty
@@ -20,6 +21,7 @@ except ImportError:  # the progress bar is optional; indexing still works withou
 from . import encoders, extractors, indexes, transcribers  # noqa: F401  (registers plugins)
 from . import ocr as _ocr_plugins  # noqa: F401
 from .encoders.base import Encoder
+from .index_settings import check_consistency, encoder_settings
 from .logsetup import progress_enabled
 from .registry import ENCODERS, EXTRACTORS, INDEXES, OCRS, TRANSCRIBERS, get
 from .transcript import TranscriptIndex, tokenize
@@ -137,6 +139,9 @@ class VidSearch:
         self.screen_text = TranscriptIndex(source="screen", file="screen_text.json")
         # path -> size, mtime and optional chapters of every video fully indexed so far (issue #20)
         self.videos = {}
+        self._batch_settings = dict(encoder_settings(encoder, self.encoder_kw), fps=fps)
+        self._batches = []
+        self._pending_batches = []
 
     @cached_property
     def encoder(self) -> Encoder:
@@ -144,6 +149,18 @@ class VidSearch:
         return get(ENCODERS, self.encoder_name, **self.encoder_kw)
 
     # ---- indexing ----
+    def _add_frames(self, frames: list, metas: list, fps: Optional[float] = None) -> None:
+        """Record frames after the backend accepts them, including frames kept after a decode failure."""
+        self.index.add(self.encoder.encode_images(frames), metas)
+        settings = getattr(self, "_batch_settings", None)
+        if settings is not None:
+            batch = dict(settings, fps=fps if fps is not None else getattr(self.extractor, "fps", settings["fps"]))
+            pending = self._pending_batches
+            if pending and pending[-1][0] == batch:
+                pending[-1] = (batch, pending[-1][1] + len(metas))
+            else:
+                pending.append((batch, len(metas)))
+
     def add_video(self, path: str, verbose=True, source: Optional[str] = None) -> int:
         """Index one local video file.
 
@@ -165,11 +182,11 @@ class VidSearch:
             buf.append(img)
             metas.append({"video": key, "t": t})
             if len(buf) >= self.batch_size:
-                self.index.add(self.encoder.encode_images(buf), metas)
+                self._add_frames(buf, metas)
                 n += len(buf)
                 buf, metas = [], []
         if buf:
-            self.index.add(self.encoder.encode_images(buf), metas)
+            self._add_frames(buf, metas)
             n += len(buf)
         self._finish_video(path, verbose, key=key)
         if verbose:
@@ -276,11 +293,14 @@ class VidSearch:
         if metas is not None:
             return len(metas)
         collection = getattr(index, "_collection", None)  # chroma backend
-        if collection is not None:
-            try:
+        table = getattr(index, "_table", None)  # lancedb backend
+        try:
+            if collection is not None:
                 return collection.count()
-            except Exception:
-                return None
+            if table is not None:
+                return table.count_rows()
+        except Exception:
+            return None
         return None
 
     def _drop_watermark_words(self, video: str, share: float = 0.6, min_segments: int = 3) -> dict:
@@ -445,7 +465,7 @@ class VidSearch:
                             self._read_screen_text(current, t, img, ocr_state)
                             frames.append(img)
                             metas.append({"video": current, "t": t})
-                        self.index.add(self.encoder.encode_images(frames), metas)
+                        self._add_frames(frames, metas, fps=self.fps)
                     except (SystemExit, Exception) as e:
                         errors[current] = e
                         finished.add(current)  # drop its remaining batches
@@ -621,16 +641,35 @@ class VidSearch:
             self.transcript.save(path)
         if len(self.screen_text):
             self.screen_text.save(path)
-        with open(os.path.join(path, "config.json"), "w") as f:
-            json.dump(
-                    {"format_version": FORMAT_VERSION,
-                    "encoder": self.encoder_name,
-                    "index": self.index_name,
-                    "encoder_kw": self.encoder_kw,
-                    "extractor": self.extractor_name,
-                    "fps":  self.fps,
-                    "videos": self.videos},
-                    f,)
+        batches = getattr(self, "_batches", [])
+        pending = getattr(self, "_pending_batches", [])
+        if pending:
+            # Preserve an invalid-history marker if a manually edited file had no usable batch list.
+            batches = (batches if isinstance(batches, list) else [None]) + [
+                dict(settings, frame_count=count) for settings, count in pending
+            ]
+        cfg = {
+            "format_version": FORMAT_VERSION,
+            "encoder": self.encoder_name,
+            "index": self.index_name,
+            "encoder_kw": self.encoder_kw,
+            "extractor": self.extractor_name,
+            "fps": self.fps,
+            "videos": self.videos,
+            "batches": batches,
+            "frame_count": self._index_count(self.index),
+        }
+        tmp = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", dir=path, delete=False) as f:
+                tmp = f.name
+                json.dump(cfg, f)
+            os.replace(tmp, os.path.join(path, "config.json"))
+        finally:
+            if tmp is not None and os.path.exists(tmp):
+                os.remove(tmp)
+        self._batches = batches
+        pending.clear()
 
     @classmethod
     def load(cls, path: str, load_encoder: bool = True) -> "VidSearch":
@@ -686,6 +725,9 @@ class VidSearch:
             obj.index = INDEXES[obj.index_name].load(path)
             obj.transcript = TranscriptIndex.load(path)
             obj.screen_text = TranscriptIndex.load(path, source="screen", file="screen_text.json")
+            obj._batches = cfg.get("batches", [])
+            obj._pending_batches = []
+            obj._index_consistency = check_consistency(cfg, obj._index_count(obj.index))
         except (KeyError, TypeError, ValueError, OSError, EOFError) as e:
             reason = str(e) or e.__class__.__name__
             raise SystemExit(f"Index at '{path}' is corrupted or incomplete: {reason}") from None
@@ -694,6 +736,7 @@ class VidSearch:
         obj.extractor = get(EXTRACTORS, obj.extractor_name, fps=obj.fps)
         if not load_encoder:
             obj.encoder = None
+        obj._batch_settings = dict(encoder_settings(obj.encoder_name, obj.encoder_kw), fps=obj.fps)
         obj.batch_size = 32
         obj.ocr_every = 2.0
         obj.transcriber = None

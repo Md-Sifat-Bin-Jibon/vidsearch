@@ -9,11 +9,12 @@ vidsearch info [--db INDEX]
 - Prints the encoder, index backend, extractor and fps, frame and video counts, speech and on-screen text segment counts, size on disk, and a per-video frame table with the covered time span.
 - With a chapter-capable PyAV installed (`pip install 'vidsearch[pyav]'`), indexing saves container chapters alongside each video. `info` lists their times and titles. Search labels each hit with its chapter (`chapter` in JSON), including the start time and excluding the end time. Re-index older videos to pick up chapters.
 - It reads only metadata (`config.json`, vector metas, transcripts), so it never downloads or runs the encoder model.
+- Reports differences between recorded batches and the current encoder, model weights, and FPS settings. It also reports incomplete or invalid batch history.
 
 ## Check your environment
 
 ```text
-vidsearch doctor [--json]
+vidsearch doctor [--json] [--db INDEX]
 ```
 
 - Prints the VidSearch, Python and platform versions, the installed torch version, whether CUDA or MPS is available, whether `ffmpeg` is on your `PATH`, which optional extras are installed (with the `pip install` command for every missing one) and the size of your model cache. Paste it into bug reports.
@@ -21,6 +22,8 @@ vidsearch doctor [--json]
 - Output must be writable: a closed stdout or a broken output pipe is outside this diagnostic contract.
 - The model cache is resolved in this order: `VIDSEARCH_CACHE` (its `open_clip` subfolder), else `HF_HUB_CACHE`, else `HF_HOME/hub`, else `XDG_CACHE_HOME/huggingface/hub`, else `~/.cache/huggingface/hub`. Its size includes models used by other tools too.
 - `--json` prints one machine-readable object to stdout and nothing else. Without it, the human report is unchanged.
+- Also checks the selected index's `config.json` for batch settings that differ (encoder or FPS). Without `--db`, it checks `.vidsearch` when present. It never loads vectors, and still exits with status 0 when it reports a difference.
+- Index-settings findings are printed by the human report only; the `--json` object stays on schema v1.
 
 ### Machine-readable output (schema v1)
 
@@ -67,3 +70,7 @@ if python -m vidsearch doctor --json | python -c 'import json, sys; sys.exit(0 i
   echo "CUDA is available"
 fi
 ```
+
+## Inspect older indexes
+
+Older indexes still load and search. Incremental updates record settings for new frames. The original encoder and FPS of frames without batch records remain unknown.

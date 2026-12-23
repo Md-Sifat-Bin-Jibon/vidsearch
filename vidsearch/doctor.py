@@ -1,13 +1,15 @@
-"""Environment diagnostics for `vidsearch doctor`: nothing here downloads a model or touches an index."""
+"""Environment and index metadata diagnostics that do not download a model."""
 import importlib.util
+import json
 import os
 import platform
 import shutil
 import subprocess
 import sys
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 from . import __version__
+from .index_settings import check_consistency
 
 # Extra name (see [project.optional-dependencies] in pyproject.toml) -> module that proves it is installed.
 # Add a line here when a new extra is added.
@@ -172,6 +174,21 @@ def json_info(info: dict) -> dict:
         "extras": {name: bool(info["extras"].get(name, False)) for name in EXTRAS},
         "cache": {"bytes": info["cache"]["bytes"]},
     }
+
+
+def index_diagnostics(path: Optional[str]) -> List[str]:
+    """Check the selected index's config, or the local index if it exists."""
+    config_path = os.path.join(path or ".vidsearch", "config.json")
+    try:
+        with open(config_path) as f:
+            config = json.load(f)
+    except FileNotFoundError:
+        return [] if path is None else [f"No index found at '{path}'."]
+    except (OSError, ValueError) as exc:
+        return [f"Could not read index config '{config_path}': {exc}"]
+    if not isinstance(config, dict):
+        return [f"Invalid index config '{config_path}'. Expected a JSON object."]
+    return check_consistency(config).messages()
 
 
 def _size(n: float) -> str:

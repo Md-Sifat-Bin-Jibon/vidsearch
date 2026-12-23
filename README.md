@@ -33,7 +33,7 @@ vidsearch search --image photo.jpg        # find closest moments by image
 vidsearch search "dog" --html report.html # export results with thumbnails
 vidsearch search "dog" --format "{time} {video}"   # one custom line per hit, for scripts
 vidsearch info                            # show what an index contains (encoder, frames, videos, ...)
-vidsearch doctor                          # check your setup (Python, torch, CUDA/MPS, ffmpeg, extras, model cache)
+vidsearch doctor                          # check your setup and your index settings
 vidsearch doctor --json                   # machine-readable doctor report for scripts (schema v1)
 ```
 > If `vidsearch` isn't found, use `python -m vidsearch` instead.

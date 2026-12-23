@@ -16,6 +16,7 @@ from . import cli_watch, doctor, report
 from .chapters import video_chapters
 from .cli_flags import _doctor, _shared, register_all
 from .cli_flags._config import apply_defaults
+from .cli_flags.inspection import register_inspection
 from .core import VidSearch, fmt_ts
 from .export import ensure_ffmpeg, export_clips, write_csv, write_srt
 from .logsetup import configure_cli_logging
@@ -185,7 +186,8 @@ def _show_info(db: str):
     print(f"index           {os.path.abspath(db)}")
     print(f"encoder         {vs.encoder_name}" + (f" ({enc_kw})" if enc_kw else ""))
     print(f"index backend   {vs.index_name}")
-    print(f"extractor       {vs.extractor_name} @ {vs.fps:g} fps")
+    fps = f"{vs.fps:g}" if isinstance(vs.fps, float) else vs.fps
+    print(f"extractor       {vs.extractor_name} @ {fps} fps")
     print(f"frames          {len(metas)}")
     print(f"videos          {len(by_video)}")
     print(f"speech          {len(vs.transcript)} segments")
@@ -194,6 +196,8 @@ def _show_info(db: str):
     for v, record in vs.videos.items():
         if v not in by_video and isinstance(record, dict) and record.get("chapters"):
             by_video[v] = {"frames": 0, "t_min": 0, "t_max": 0}
+    for message in vs._index_consistency.messages():
+        print(f"index settings  {message}")
     for v, s in sorted(by_video.items()):
         span = f"  {fmt_ts(s['t_min'])}-{fmt_ts(s['t_max'])}" if s["frames"] else ""
         print(f"  {os.path.basename(v):<40} {s['frames']:>6} frames{span}")
@@ -331,10 +335,9 @@ def main(argv=None):
     register_all(i, s)
 
     n = sub.add_parser("info", help="Show what an existing index contains")
-    n.add_argument("--db", default=".vidsearch")
-
-    d = sub.add_parser("doctor", help="Check your setup: Python, torch, CUDA/MPS, ffmpeg, extras, model cache")
+    d = sub.add_parser("doctor", help="Check your setup and index settings")
     _doctor.register(d)
+    register_inspection(n, d)
     cli_watch.add_parser(sub)
 
     _enable_completion(p)
@@ -389,6 +392,8 @@ def main(argv=None):
             print(json.dumps(doctor.json_info(info), indent=2))
         else:
             print(doctor.render(doctor.collect()))
+            for message in doctor.index_diagnostics(a.db):
+                print(f"index settings  {message}")
     elif a.cmd == "watch":
         cli_watch.run(a, index=i, search=s)
     else:
@@ -418,6 +423,9 @@ def main(argv=None):
             ensure_ffmpeg()
         request_k = a.k + a.offset
         vs = VidSearch.load(a.db)
+        consistency = getattr(vs, "_index_consistency", None)
+        if consistency and consistency.mismatch:
+            print(f"Warning: {consistency.mismatch}", file=sys.stderr)
         color = not (a.no_color or os.environ.get("NO_COLOR"))
         if a.image:
             res = _page(vs.search_image(a.image, request_k, **options), a.k, a.offset)
@@ -467,5 +475,4 @@ def run(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(run())
     sys.exit(run())
