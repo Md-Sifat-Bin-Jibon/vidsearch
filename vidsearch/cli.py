@@ -11,6 +11,7 @@ os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
 os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 
 from . import cli_watch, doctor, report
+from .chapters import video_chapters
 from .cli_flags import _shared, register_all
 from .cli_flags._config import apply_defaults
 from .core import VidSearch, fmt_ts
@@ -111,6 +112,8 @@ def _print_results(res, as_json: bool, links: bool = True, color: bool = True,
         if tag:
             line += f"  {tag}"
         line += f"  {name}"
+        if r.get("chapter"):
+            line += f"  [{r['chapter']}]"
         if r.get("text"):
             snippet = r["text"] if len(r["text"]) <= 70 else r["text"][:67] + "..."
             line += f'  "{snippet}"'
@@ -186,8 +189,14 @@ def _show_info(db: str):
     print(f"speech          {len(vs.transcript)} segments")
     print(f"on-screen text  {len(vs.screen_text)} segments")
     print(f"size on disk    {_human_bytes(_disk_usage(db))}")
+    for v, record in vs.videos.items():
+        if v not in by_video and isinstance(record, dict) and record.get("chapters"):
+            by_video[v] = {"frames": 0, "t_min": 0, "t_max": 0}
     for v, s in sorted(by_video.items()):
-        print(f"  {os.path.basename(v):<40} {s['frames']:>6} frames  {fmt_ts(s['t_min'])}-{fmt_ts(s['t_max'])}")
+        span = f"  {fmt_ts(s['t_min'])}-{fmt_ts(s['t_max'])}" if s["frames"] else ""
+        print(f"  {os.path.basename(v):<40} {s['frames']:>6} frames{span}")
+        for start, end, title in video_chapters(vs.videos.get(v, {})):
+            print(f"    {fmt_ts(start)}-{fmt_ts(end)}  {title}")
 
 
 def _write_outputs(res, args):
