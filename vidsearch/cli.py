@@ -19,6 +19,7 @@ from .cli_flags._config import apply_defaults
 from .core import VidSearch, fmt_ts
 from .export import ensure_ffmpeg, export_clips, write_csv, write_srt
 from .logsetup import configure_cli_logging
+from .offline import enable_offline, is_missing_model_error, is_offline, missing_model_exit
 from .output_format import check_template, format_hit
 from .registry import OCRS, TRANSCRIBERS, get
 from .report import write_html_report
@@ -321,7 +322,7 @@ def _quiet_stdout():
                         pass
 
 
-def main(argv=None):
+def _main(argv=None):
     _use_utf8_output()
     p = argparse.ArgumentParser(prog="vidsearch", description="Search inside videos with natural language.")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -344,6 +345,8 @@ def main(argv=None):
     configure_cli_logging(quiet=getattr(a, "quiet", False), verbose=getattr(a, "verbose", False))
     if getattr(a, "cache_dir", None):
         os.environ["VIDSEARCH_CACHE"] = a.cache_dir
+    if getattr(a, "offline", False) or is_offline():
+        enable_offline()  # before any model library loads: huggingface_hub reads these variables once, at import
     if a.cmd == "index":
         kw = {k: v for k, v in {"model": a.model, "pretrained": a.pretrained, "device": a.device}.items() if v}
         tkw = {k: v for k, v in {"model": a.whisper_model, "language": a.language}.items() if v}
@@ -466,6 +469,14 @@ def run(argv=None) -> int:
         return EXIT_ERROR
 
 
+def main(argv=None):
+    try:
+        return _main(argv)
+    except Exception as e:  # SystemExit and Ctrl+C are not Exceptions, so their own messages pass straight through
+        if is_offline() and is_missing_model_error(e):
+            raise missing_model_exit(e) from e
+        raise
+
+
 if __name__ == "__main__":
-    sys.exit(run())
     sys.exit(run())
