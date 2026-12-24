@@ -20,6 +20,7 @@ except ImportError:  # the progress bar is optional; indexing still works withou
 from . import encoders, extractors, indexes, transcribers  # noqa: F401  (registers plugins)
 from . import ocr as _ocr_plugins  # noqa: F401
 from .encoders.base import Encoder
+from .extractors.base import AudioOnlyMedia
 from .logsetup import progress_enabled
 from .registry import ENCODERS, EXTRACTORS, INDEXES, OCRS, TRANSCRIBERS, get
 from .transcript import TranscriptIndex, tokenize
@@ -160,14 +161,18 @@ class VidSearch:
         if verbose and tqdm is not None and progress_enabled():
             # disable=None hides the bar when stderr is not a TTY (pipes, CI, --json)
             frames = tqdm(frames, desc=os.path.basename(key), unit="frame", disable=None)
-        for t, img in frames:
-            self._read_screen_text(key, t, img, ocr_state)
-            buf.append(img)
-            metas.append({"video": key, "t": t})
-            if len(buf) >= self.batch_size:
-                self.index.add(self.encoder.encode_images(buf), metas)
-                n += len(buf)
-                buf, metas = [], []
+        try:
+            for t, img in frames:
+                self._read_screen_text(key, t, img, ocr_state)
+                buf.append(img)
+                metas.append({"video": key, "t": t})
+                if len(buf) >= self.batch_size:
+                    self.index.add(self.encoder.encode_images(buf), metas)
+                    n += len(buf)
+                    buf, metas = [], []
+        except AudioOnlyMedia:
+            if self.transcriber is None:
+                raise
         if buf:
             self.index.add(self.encoder.encode_images(buf), metas)
             n += len(buf)
@@ -498,7 +503,8 @@ class VidSearch:
                             decoding.pop(v, None)
                     continue
                 if err is not None:
-                    errors[path] = err
+                    if not (isinstance(err, AudioOnlyMedia) and self.transcriber is not None):
+                        errors[path] = err
                     finished.add(path)
                     p = decoding.pop(path, None)
                     if p is not None:
