@@ -52,6 +52,7 @@ vidsearch index ./my_videos --transcribe
 vidsearch search "nine billion dollars"            # hybrid: visuals + speech
 vidsearch search "nine billion dollars" --mode speech
 ```
+Audio-only files are indexed for speech only with `--transcribe`; otherwise they are reported as skipped, and folder indexing continues past unreadable files.
 
 ### 🔤 Search on-screen text (captions, slides, titles)
 ```bash
