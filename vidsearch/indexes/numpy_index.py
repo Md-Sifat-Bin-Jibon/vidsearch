@@ -21,7 +21,7 @@ class NumpyIndex(Index):
         self.metas.extend(metas)
 
     def search(self, query, k):
-        if self.vecs is None:
+        if self.vecs is None or not self.metas:
             return []
         scores = self.vecs @ np.asarray(query, dtype="float32").reshape(-1)
         top = np.argsort(-scores)[:k]
@@ -29,7 +29,8 @@ class NumpyIndex(Index):
 
     def save(self, path):
         os.makedirs(path, exist_ok=True)
-        np.save(os.path.join(path, "vectors.npy"), self.vecs)
+        vectors = self.vecs if self.vecs is not None else np.empty((0, 0), dtype="float32")
+        np.save(os.path.join(path, "vectors.npy"), vectors)
         with open(os.path.join(path, "metas.json"), "w") as f:
             json.dump({"index": "numpy", "metas": self.metas}, f)
 

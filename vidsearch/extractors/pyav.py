@@ -5,7 +5,7 @@ from typing import Iterator, Tuple
 from PIL import Image
 
 from ..registry import register_extractor
-from .base import Extractor
+from .base import AudioOnlyMedia, Extractor
 
 
 @register_extractor("pyav")
@@ -32,6 +32,10 @@ class PyAVExtractor(Extractor):
             for allow_seek in (True, False):
                 with self.av.open(path) as container:
                     if not container.streams.video:
+                        if container.streams.audio:
+                            raise AudioOnlyMedia(
+                                f"Audio-only file has no video frames: {path} (use --transcribe to index speech)"
+                            )
                         raise SystemExit(f"No video stream: {path}")
                     stream = container.streams.video[0]
                     can_seek = allow_seek and "mov" in container.format.name.split(",") and stream.duration is not None
