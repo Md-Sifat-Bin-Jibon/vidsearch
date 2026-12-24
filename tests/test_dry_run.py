@@ -66,7 +66,8 @@ def test_frame_estimate_matches_what_indexing_keeps(folder, tmp_path, capsys, mo
     video = str(folder / "a.avi")
     for fps in (1, 2):
         main(["index", video, "--encoder", "test-tiny", "--fps", str(fps), "--out", str(tmp_path / f"db{fps}")])
-        assert f"indexed {estimate(video, fps)['frames']} frames" in capsys.readouterr().out
+        captured = capsys.readouterr()  # the summary goes through logging
+        assert f"indexed {estimate(video, fps)['frames']} frames" in captured.out + captured.err
 
 
 def test_dry_run_reports_what_incremental_would_skip(folder, tmp_path, capsys, monkeypatch):
