@@ -11,6 +11,8 @@ from .base import Transcriber
 class WhisperTranscriber(Transcriber):
     """Speech-to-text with faster-whisper (CPU friendly). Install: pip install "vidsearch[speech]"."""
 
+    speech_source = "Whisper"
+
     def __init__(self, model: str = "base", device: str = "auto", language: Optional[str] = None,
                  cache_dir: str = None):
         try:

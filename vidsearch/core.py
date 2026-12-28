@@ -229,19 +229,21 @@ class VidSearch:
                     "dropped %s watermark word(s) and %s now-empty text segment(s) from %s",
                     wm["words"], wm["segments"], path,
                 )
+        n_seg = 0
         if self.transcriber is not None:
-            n_seg = 0
             for start, end, text in self.transcriber.segments(path):
                 self.transcript.add(key, start, end, text)
                 n_seg += 1
-            if verbose:
-                log.info("transcribed %d speech segments from %s", n_seg, key)
+            if verbose and n_seg:
+                log.info("indexed %d speech segments from %s", n_seg, key)
         try:  # tests (and torn files) may index paths the OS cannot stat; skip recording then
             st = os.stat(path)
         except OSError:
             st = None
         if st is not None:
             self.videos[key] = {"size": st.st_size, "mtime": st.st_mtime}
+            if n_seg and getattr(self.transcriber, "speech_source", None):
+                self.videos[key]["speech_source"] = self.transcriber.speech_source
             chapters = read_chapters(path)
             if chapters:
                 self.videos[key]["chapters"] = chapters
@@ -617,7 +619,8 @@ class VidSearch:
     # ---- persistence ----
     def save(self, path: str):
         self.index.save(path)
-        if len(self.transcript):
+        # A fresh rebuild with subtitles off must replace any previous transcript.
+        if len(self.transcript) or os.path.exists(os.path.join(path, self.transcript.file)):
             self.transcript.save(path)
         if len(self.screen_text):
             self.screen_text.save(path)
