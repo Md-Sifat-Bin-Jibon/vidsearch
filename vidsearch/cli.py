@@ -14,7 +14,7 @@ os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 
 from . import cli_watch, doctor, report
 from .chapters import video_chapters
-from .cli_flags import _doctor, _shared, register_all
+from .cli_flags import _doctor, _shared, register_all, speech
 from .cli_flags._config import apply_defaults
 from .core import VidSearch, fmt_ts
 from .export import ensure_ffmpeg, export_clips, write_csv, write_srt
@@ -192,12 +192,16 @@ def _show_info(db: str):
     print(f"on-screen text  {len(vs.screen_text)} segments")
     print(f"size on disk    {_human_bytes(_disk_usage(db))}")
     for v, record in vs.videos.items():
-        if v not in by_video and isinstance(record, dict) and record.get("chapters"):
+        if v not in by_video and isinstance(record, dict) and (record.get("chapters") or record.get("speech_source")):
             by_video[v] = {"frames": 0, "t_min": 0, "t_max": 0}
     for v, s in sorted(by_video.items()):
         span = f"  {fmt_ts(s['t_min'])}-{fmt_ts(s['t_max'])}" if s["frames"] else ""
         print(f"  {os.path.basename(v):<40} {s['frames']:>6} frames{span}")
-        for start, end, title in video_chapters(vs.videos.get(v, {})):
+        record = vs.videos.get(v, {})
+        source = record.get("speech_source") if isinstance(record, dict) else None
+        if source in ("SRT", "WebVTT", "Whisper"):
+            print(f"    speech from {source}")
+        for start, end, title in video_chapters(record):
             print(f"    {fmt_ts(start)}-{fmt_ts(end)}  {title}")
 
 
@@ -346,7 +350,7 @@ def main(argv=None):
         os.environ["VIDSEARCH_CACHE"] = a.cache_dir
     if a.cmd == "index":
         kw = {k: v for k, v in {"model": a.model, "pretrained": a.pretrained, "device": a.device}.items() if v}
-        tkw = {k: v for k, v in {"model": a.whisper_model, "language": a.language}.items() if v}
+        transcriber, tkw = speech.transcriber_options(a)
         if a.workers < 1:
             raise SystemExit(f"--workers must be >= 1, got {a.workers}")
         if a.max_download_mb < 0:
@@ -357,8 +361,8 @@ def main(argv=None):
             # Resume from the saved index so old vectors/transcripts/manifest survive:
             # the saved encoder/extractor/fps settings are reused unchanged.
             vs = VidSearch.load(a.out)
-            if a.transcribe:
-                vs.transcriber = get(TRANSCRIBERS, "whisper", **tkw)
+            if transcriber:
+                vs.transcriber = get(TRANSCRIBERS, transcriber, **tkw)
             if a.ocr:
                 vs.ocr = get(OCRS, "easyocr", **{"languages": a.ocr_langs.split(",")})
                 vs.ocr_every = a.ocr_every
@@ -369,7 +373,7 @@ def main(argv=None):
                 fps=a.fps,
                 extractor=a.extractor,
                 encoder_kw=kw,
-                transcriber="whisper" if a.transcribe else None,
+                transcriber=transcriber,
                 transcriber_kw=tkw,
                 ocr="easyocr" if a.ocr else None,
                 ocr_kw={"languages": a.ocr_langs.split(",")},

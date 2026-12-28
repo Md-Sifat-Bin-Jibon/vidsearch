@@ -46,6 +46,9 @@ vidsearch doctor --json                   # machine-readable doctor report for s
 ```
 
 ### 🗣 Search what's said, too
+If a video already has a matching `.srt` or `.vtt` file, `vidsearch index` uses it automatically.
+Use [`--subtitles off`](docs/cli/speech-ocr.md) to ignore subtitles or `--transcribe` to use Whisper instead.
+
 ```bash
 pip install "vidsearch[speech]"
 vidsearch index ./my_videos --transcribe

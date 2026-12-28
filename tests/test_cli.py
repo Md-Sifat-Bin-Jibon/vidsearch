@@ -47,7 +47,8 @@ def test_index_command_defaults(monkeypatch, capsys):
     assert calls["out"] == "idx"
     assert calls["init"]["encoder"] == "siglip"
     assert calls["init"]["index"] == "numpy"
-    assert calls["init"]["transcriber"] is None
+    assert calls["init"]["transcriber"] == "subtitles"
+    assert _run_index(monkeypatch, "--subtitles", "off")["init"]["transcriber"] is None
     assert calls["init"]["ocr"] is None
     assert "saved index to idx" in capsys.readouterr().err
 

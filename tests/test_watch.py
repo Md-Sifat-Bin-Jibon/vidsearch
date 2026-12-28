@@ -318,7 +318,7 @@ def cli_run(tmp_path, monkeypatch, fake_watchdog):
 def test_cli_creates_an_index_with_the_index_defaults(cli_run):
     seen = cli_run("--db", "newdb")
     assert seen["new"] == {"encoder": "siglip", "index": "numpy", "fps": 1.0, "extractor": "fixed_fps",
-                           "encoder_kw": {}, "transcriber": None, "transcriber_kw": {"model": "base"},
+                           "encoder_kw": {}, "transcriber": "subtitles", "transcriber_kw": {},
                            "ocr": None, "ocr_kw": {"languages": ["en"]}, "ocr_every": 2.0}
     assert seen["watch"] == ("videos", "newdb", {"settle": 2.0, "workers": 1})
 
@@ -351,10 +351,12 @@ def test_cli_existing_index_reattaches_speech_and_ocr(cli_run, tmp_path):
     assert vs.ocr_every == 5.0
 
 
-def test_cli_existing_index_attaches_nothing_without_the_flags(cli_run, tmp_path):
+def test_cli_existing_index_can_disable_automatic_subtitles(cli_run, tmp_path):
     (tmp_path / "old").mkdir()
     (tmp_path / "old" / "config.json").write_text("{}")
     vs = cli_run("--db", "old")["vs"]
+    assert vs.transcriber == ("subtitles", {})
+    vs = cli_run("--db", "old", "--subtitles", "off")["vs"]
     assert not hasattr(vs, "transcriber") and not hasattr(vs, "ocr")
 
 

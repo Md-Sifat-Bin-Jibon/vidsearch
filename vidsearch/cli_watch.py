@@ -48,14 +48,14 @@ def run(args, index, search) -> None:
     require_watchdog()  # fail before the model is loaded, which can take a while
     _fill_index_defaults(args, index, search)
 
-    tkw = {k: v for k, v in {"model": args.whisper_model, "language": args.language}.items() if v}
+    transcriber, tkw = speech.transcriber_options(args)
     ocr_kw = {"languages": args.ocr_langs.split(",")}
     if os.path.exists(os.path.join(args.db, "config.json")):
         print(f"using the index in {args.db} (its saved encoder, extractor and fps)", file=sys.stderr)
         vs = VidSearch.load(args.db)
         # load() never restores speech or OCR, so attach them again when asked, like `index --incremental`
-        if args.transcribe:
-            vs.transcriber = get(TRANSCRIBERS, "whisper", **tkw)
+        if transcriber:
+            vs.transcriber = get(TRANSCRIBERS, transcriber, **tkw)
         if args.ocr:
             vs.ocr = get(OCRS, "easyocr", **ocr_kw)
             vs.ocr_every = args.ocr_every
@@ -69,7 +69,7 @@ def run(args, index, search) -> None:
                        fps=args.fps,
                        extractor=args.extractor,
                        encoder_kw=kw,
-                       transcriber="whisper" if args.transcribe else None,
+                       transcriber=transcriber,
                        transcriber_kw=tkw,
                        ocr="easyocr" if args.ocr else None,
                        ocr_kw=ocr_kw,

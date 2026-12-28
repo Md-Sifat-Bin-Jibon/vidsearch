@@ -1,1 +1,1 @@
-from . import whisper  # noqa: F401
+from . import subtitles, whisper  # noqa: F401

@@ -1,11 +1,24 @@
 # Speech and on-screen text
 
-Both are off by default, and both add a second signal that `vidsearch search` ranks alongside
-the visual one.
+Speech and on-screen text can be searched alongside the visual index. Whisper and OCR are opt-in.
 
 ## Speech
 
-- `--transcribe` requires the `speech` extra. Audio is decoded with PyAV and transcribed with faster-whisper.
+`vidsearch index` and `vidsearch watch` default to `--subtitles auto`. For a local `lecture.mp4`,
+they look for UTF-8 `lecture.srt`, then `lecture.vtt`. Indexing those cues requires no speech model.
+If neither file exists, indexing continues without speech. Use `--subtitles off` to ignore both files.
+
+```bash
+vidsearch index ./lectures
+vidsearch search "photosynthesis" --mode speech
+vidsearch info
+```
+
+`info` shows the speech source for each video with indexed cues. A subtitle-only edit does not
+change the video's size or modification time. Run a full index without `--incremental` or `--resume`
+to pick up such edits.
+
+- `--transcribe` takes priority over subtitles. It requires the `speech` extra and uses PyAV and faster-whisper.
 - `--whisper-model` picks the model size: `tiny`, `base` (default), `small`, `medium` or `large-v3`.
 - `--language` forces the spoken language, e.g. `en` or `bn`. The default auto-detects.
 
